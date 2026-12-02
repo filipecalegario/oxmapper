@@ -1,0 +1,28 @@
+version = 1
+revision = 3
+requires-python = ">=3.12"
+
+[[package]]
+name = "libmapper"
+version = "2.6.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ba/9f/b6e3077478e41614976f888a661e91338eaab9574e7f71d7aad86f69314d/libmapper-2.6.1.tar.gz", hash = "sha256:e2128bb86a727e89ec3ee592e89a660bddb45b71876d1425190a2b6b7f90f0d7", size = 39938, upload-time = "2026-06-29T18:25:40.715Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/4e/8996089ee2f287a80c2c95a3eee4748aba56746177517a1d70cb90af0e44/libmapper-2.6.1-py3-none-macosx_10_10_universal2.whl", hash = "sha256:c374baeac5533b9b38c67a2b1c3250837387ba541ff5271609382827f7f3f96e", size = 346031, upload-time = "2026-06-29T18:25:32.786Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/0f/b9a78531ae743b259d3b9c09797ba82f281357a752a223bc84aba0587fe9/libmapper-2.6.1-py3-none-manylinux_2_12_i686.manylinux2010_i686.whl", hash = "sha256:a97e113591ac210d692f8e0b85f5c8ffe6b3e0f785a75bc4df11392aca2dc7b9", size = 602565, upload-time = "2026-06-29T18:25:34.043Z" },
+    { url = "https://files.pythonhosted.org/packages/38/dd/788267461ee5317f17a93b392f59916e0bdcc1bcba9997bfaedb87a59b8e/libmapper-2.6.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl", hash = "sha256:eee0c75c526b632ad32f8772167c39a96605f39527d3f939d3082c2d6bf227a4", size = 641270, upload-time = "2026-06-29T18:25:35.567Z" },
+    { url = "https://files.pythonhosted.org/packages/da/25/1475345881444e997e10eea734234c44d4a023ff35a2d9c705ef6fe99411/libmapper-2.6.1-py3-none-manylinux_2_24_i686.whl", hash = "sha256:403485c73edb4fe2acbbfaac41180aa81a4fb78e2077c7013fa2b03571efd5bc", size = 521997, upload-time = "2026-06-29T18:25:36.997Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/b0/ad0a7899b8217809187d324df2909dfb4d0d264d277c4df4d5eca9b39347/libmapper-2.6.1-py3-none-manylinux_2_24_x86_64.whl", hash = "sha256:b1966140f9edbbf73eac4e07aef6fa5b0964fd589ae40265011755970575bf64", size = 555774, upload-time = "2026-06-29T18:25:38.43Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/36/9a76d6cf310a2f07c934fa0960f43c7941c2e7e0da7083d8c862b5068c16/libmapper-2.6.1-py3-none-win_amd64.whl", hash = "sha256:a994ccef551e486df8c5c97f6bf6ea90dc507dadbbd9e2fadc9cac50c366142b", size = 231016, upload-time = "2026-06-29T18:25:39.615Z" },
+]
+
+[[package]]
+name = "oxmapper-interop"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "libmapper" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "libmapper", specifier = ">=2.6.1" }]

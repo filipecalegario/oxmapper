@@ -1,0 +1,27 @@
+[ 1.020] 172.23.4.67:7570 (48B)
+    #bundle tt=0xeebacbb5e44b2b77
+      /name/probe ,si ['oxdev.1', 144545310]
+[ 2.033] 172.23.4.67:7570 (52B)
+    #bundle tt=0xeebacbb6e8d26fa3
+      /name/registered ,s ['oxdev.1']
+[ 2.033] 172.23.4.67:7570 (44B)
+    #bundle tt=0xeebacbb6e8d26fa3
+      /sync ,si ['oxdev.1', 2]
+[ 3.330] 172.23.4.67:17263 (32B)
+    #bundle tt=0xeebacbb834a11665
+      /who , []
+[ 3.330] 172.23.4.67:7570 (44B)
+    #bundle tt=0xeebacbb8350f733a
+      /sync ,si ['oxdev.1', 2]
+[ 3.331] 172.23.4.67:17263 (52B)
+    #bundle tt=0xeebacbb835244a61
+      /oxdev.1/subscribe ,s ['device']
+[ 3.455] 172.23.4.67:17263 (116B)
+    #bundle tt=0xeebacbb854d21bc0
+      /oxdev.1/subscribe ,sssisiss ['device', 'signals', '@lease', 60, '@version', -1, '@protocol', 'osc.tcp']
+[ 8.331] 172.23.4.67:7570 (44B)
+    #bundle tt=0xeebacbbd353d9663
+      /sync ,si ['oxdev.1', 2]
+[11.034] 172.23.4.67:7570 (40B)
+    #bundle tt=0xeebacbbfe90dcfcc
+      /logout ,s ['oxdev.1']

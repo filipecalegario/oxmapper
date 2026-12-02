@@ -3,6 +3,7 @@ name = "oxmapper-wasm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 oxmapper-core.workspace = true

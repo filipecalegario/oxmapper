@@ -1,0 +1,15 @@
+[ 0.875] 172.23.4.67:16904 (48B)
+    #bundle tt=0xeebaca51bedc6e29
+      /name/probe ,si ['cdev.1', 381082530]
+[ 1.888] 172.23.4.67:16904 (52B)
+    #bundle tt=0xeebaca52ce37585b
+      /name/registered ,s ['cdev.1']
+[ 1.940] 172.23.4.67:16904 (44B)
+    #bundle tt=0xeebaca52ce6687f3
+      /sync ,si ['cdev.1', 2]
+[ 6.137] 172.23.4.67:16904 (44B)
+    #bundle tt=0xeebaca57010ebaad
+      /sync ,si ['cdev.1', 2]
+[ 7.868] 172.23.4.67:16904 (40B)
+    #bundle tt=0xeebaca58c92a3054
+      /logout ,s ['cdev.1']

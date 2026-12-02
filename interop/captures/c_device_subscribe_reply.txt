@@ -1,0 +1,12 @@
+[ 0.127] 172.23.4.67:16984 (868B)
+    #bundle tt=0xeebacaa37fa9b067
+      /device ,sshsssssisisisisisisi ['cdev.1', '@id', 6146594488342020096, '@lib_version', '2.6.1', '@linked', 'none', '@num_maps_in', 0, '@num_maps_out', 0, '@num_sigs_in', 1, '@num_sigs_out', 1, '@ordinal', 1, '@port', 15426, '@version', 2]
+      /signal ,ssssFshsfsisisisssisisisfssscsFsisfsf ['cdev.1/out', '@direction', 'output', '@ephemeral', 'F', '@id', 6146594488342020097, '@jitter', 0.0, '@length', 1, '@max', 1, '@min', 0, '@name', 'out', '@num_inst', 1, '@num_maps_in', 0, '@num_maps_out', 0, '@period', -1.0, '@steal', 'none', '@type', 'f', '@use_inst', 'F', '@version', 1, '@period', -1.0, '@jitter', 0.0]
+      /signal ,ssssFshsfsisisisssisisisfssscsFsisfsf ['cdev.1/in', '@direction', 'input', '@ephemeral', 'F', '@id', 6146594488342020098, '@jitter', 0.0, '@length', 1, '@max', 1, '@min', 0, '@name', 'in', '@num_inst', 1, '@num_maps_in', 0, '@num_maps_out', 0, '@period', -1.0, '@steal', 'none', '@type', 'f', '@use_inst', 'F', '@version', 1, '@period', -1.0, '@jitter', 0.0]
+[ 0.141] 172.23.4.67:16984 (648B)
+    #bundle tt=0xeebacaa382f240fa
+      /signal ,ssssFshsfsisisisssisisisfssscsFsisfsf ['cdev.1/out', '@direction', 'output', '@ephemeral', 'F', '@id', 6146594488342020097, '@jitter', 0.0, '@length', 1, '@max', 1, '@min', 0, '@name', 'out', '@num_inst', 1, '@num_maps_in', 0, '@num_maps_out', 0, '@period', -1.0, '@steal', 'none', '@type', 'f', '@use_inst', 'F', '@version', 1, '@period', -1.0, '@jitter', 0.0]
+      /signal ,ssssFshsfsisisisssisisisfssscsFsisfsf ['cdev.1/in', '@direction', 'input', '@ephemeral', 'F', '@id', 6146594488342020098, '@jitter', 0.0, '@length', 1, '@max', 1, '@min', 0, '@name', 'in', '@num_inst', 1, '@num_maps_in', 0, '@num_maps_out', 0, '@period', -1.0, '@steal', 'none', '@type', 'f', '@use_inst', 'F', '@version', 1, '@period', -1.0, '@jitter', 0.0]
+[ 0.722] 172.23.4.67:16984 (44B)
+    #bundle tt=0xeebacaa40a2d40aa
+      /sync ,si ['cdev.1', 2]

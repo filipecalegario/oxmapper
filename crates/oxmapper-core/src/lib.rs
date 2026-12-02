@@ -1,43 +1,50 @@
-//! Núcleo do oxmapper: modelo de dados, codec OSC e máquina de estados do
-//! protocolo libmapper, sem nenhuma E/S.
+//! oxmapper core: data model, OSC codec and the libmapper protocol state
+//! machine, with no I/O at all.
 //!
-//! O núcleo é `no_std` + `alloc` e "sans-IO": ele nunca abre sockets nem lê o
-//! relógio. Quem o embala (desktop/Bela, ESP32, browser) entrega pacotes
-//! recebidos e o instante atual, e recolhe os pacotes a enviar. Assim o mesmo
-//! código roda em todas as plataformas e pode ser testado de forma
-//! determinística.
+//! The core is `no_std` + `alloc` and sans-IO: it never opens sockets or reads
+//! the clock. Whatever wraps it (desktop/Bela, ESP32, browser) feeds it with
+//! received packets and the current time, and collects the packets to send.
+//! The same code therefore runs on every platform and can be tested
+//! deterministically.
 
 #![no_std]
 
 extern crate alloc;
 
+pub mod device;
+pub mod id;
+pub mod osc;
+
 use alloc::vec::Vec;
 
-/// Instante em microssegundos, numa base de tempo escolhida pelo runtime.
+pub use device::{Config, Device, Direction, Signal, SignalType};
+
+/// A point in time in microseconds since the Unix epoch. It is also used to
+/// stamp outgoing OSC bundles, so runtimes should use wall-clock time.
 pub type Micros = u64;
 
-/// Para onde um pacote vai ou de onde ele veio.
+/// Where a packet goes to or comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Endpoint {
-    /// Barramento multicast de administração (por padrão 224.0.1.3:7570).
+    /// The multicast admin bus (224.0.1.3:7570 by default).
     Bus,
-    /// Endereço unicast de um par: IPv4 e porta.
+    /// Unicast address of a peer: IPv4 address and port.
     Peer { addr: [u8; 4], port: u16 },
 }
 
-/// Pacote OSC já serializado, pronto para o transporte.
+/// A serialized OSC packet, ready for the transport.
 #[derive(Clone, Debug)]
 pub struct Transmit {
     pub to: Endpoint,
     pub payload: Vec<u8>,
 }
 
-/// Contrato entre o núcleo e qualquer runtime.
+/// Contract between the core and any runtime.
 ///
-/// O runtime faz o laço:
-/// 1. `handle_packet` para cada datagrama recebido;
-/// 2. `poll_transmit` até devolver `None`, enviando cada pacote;
-/// 3. dorme até `poll_timeout` (ou até chegar outro pacote) e chama `handle_timeout`.
+/// The runtime drives this loop:
+/// 1. `handle_packet` for every received datagram;
+/// 2. `poll_transmit` until it returns `None`, sending each packet;
+/// 3. sleep until `poll_timeout` (or until another packet arrives) and call `handle_timeout`.
 pub trait SansIo {
     fn handle_packet(&mut self, from: Endpoint, data: &[u8], now: Micros);
     fn handle_timeout(&mut self, now: Micros);

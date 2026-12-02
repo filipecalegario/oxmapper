@@ -1,0 +1,27 @@
+[ 0.069] 172.23.4.67:16925 (48B)
+    #bundle tt=0xeebaca661dc358af
+      /name/probe ,si ['cdev.1', 203139305]
+[ 1.104] 172.23.4.67:16925 (52B)
+    #bundle tt=0xeebaca6734b22078
+      /name/registered ,s ['cdev.1']
+[ 1.159] 172.23.4.67:16925 (44B)
+    #bundle tt=0xeebaca6734c154c9
+      /sync ,si ['cdev.1', 2]
+[ 2.521] 172.23.4.67:16927 (32B)
+    #bundle tt=0xeebaca689f04ee7b
+      /who , []
+[ 2.537] 172.23.4.67:16925 (44B)
+    #bundle tt=0xeebaca689f6eb4e8
+      /sync ,si ['cdev.1', 2]
+[ 2.537] 172.23.4.67:16927 (52B)
+    #bundle tt=0xeebaca68a3aade64
+      /cdev.1/subscribe ,s ['device']
+[ 2.661] 172.23.4.67:16927 (116B)
+    #bundle tt=0xeebaca68c3583a52
+      /cdev.1/subscribe ,sssisiss ['device', 'signals', '@lease', 60, '@version', -1, '@protocol', 'osc.tcp']
+[ 9.980] 172.23.4.67:16925 (44B)
+    #bundle tt=0xeebaca7007018611
+      /sync ,si ['cdev.1', 2]
+[10.281] 172.23.4.67:16925 (40B)
+    #bundle tt=0xeebaca7061feda65
+      /logout ,s ['cdev.1']

@@ -1,8 +1,8 @@
-//! Ponte entre o barramento multicast do libmapper e clientes WebSocket.
+//! Bridge between the libmapper multicast bus and WebSocket clients.
 //!
-//! O browser não fala UDP multicast, então este processo nativo repassa o
-//! tráfego OSC nos dois sentidos para o `oxmapper-wasm`.
+//! Browsers cannot speak UDP multicast, so this native process relays OSC
+//! traffic in both directions for `oxmapper-wasm`.
 
 fn main() {
-    println!("oxmapper-gateway: ainda não implementado");
+    println!("oxmapper-gateway: not implemented yet");
 }

@@ -1,48 +1,59 @@
 # oxmapper
 
-Reimplementação em Rust do [libmapper](https://github.com/libmapper/libmapper), compatível no protocolo com a versão em C. Não é um binding: para usar a lib em C a partir de Rust já existe o `libmapper-rs`.
+A Rust reimplementation of [libmapper](https://github.com/libmapper/libmapper) that is wire compatible with the original C library. This is not a binding: if you want to call the C library from Rust, use `libmapper-rs`.
 
-## Objetivos
+## Goals
 
-1. Fazer mapeamentos direto no browser, sem servidor Python intermediário.
-2. Rodar devices em embarcados: ESP32, Bela e similares.
-3. Interoperar com o ecossistema atual (webmapper, Max/Pd, Python, devices em C).
+1. Create and edit mappings directly in the browser, without an intermediate Python server.
+2. Run devices on embedded targets such as ESP32, Bela and similar boards.
+3. Interoperate with the existing ecosystem (webmapper, Max/Pd, Python, C devices).
 
-## Arquitetura
+## Architecture
 
-O ponto central é um núcleo `no_std` + `alloc` e sans-IO: ele contém o modelo de dados, o codec OSC, a máquina de estados do protocolo e, mais tarde, o motor de expressões, mas nunca abre sockets nem lê o relógio. Cada plataforma tem um runtime fino que entrega pacotes e o instante atual ao núcleo e envia o que ele produz.
+The heart of the project is a `no_std` + `alloc`, sans-IO core. It holds the data model, the OSC codec, the protocol state machine and, later, the expression engine, but it never opens a socket or reads a clock. Each platform provides a thin runtime that feeds the core with incoming packets and the current time, and sends whatever the core produces.
 
-| Crate | Papel | Alvo |
+| Crate | Role | Target |
 | --- | --- | --- |
-| `oxmapper-core` | Modelo, OSC, protocolo, expressões. Sem E/S. | qualquer (`no_std`) |
-| `oxmapper` | Runtime com UDP multicast e TCP | desktop, Linux, Bela |
-| `oxmapper-gateway` | Ponte entre o barramento multicast e WebSocket | desktop ou servidor na rede local |
-| `oxmapper-wasm` | Grafo e edição de mapas no browser | `wasm32-unknown-unknown` |
-| `oxmapper-esp` (futuro) | Runtime para ESP32 | via `esp-idf-svc` (std) primeiro, `embassy` depois |
+| `oxmapper-core` | Data model, OSC, protocol, expressions. No I/O. | any (`no_std`) |
+| `oxmapper` | Runtime with UDP multicast and TCP | desktop, Linux, Bela |
+| `oxmapper-gateway` | Bridge between the multicast bus and WebSocket | desktop or a server on the local network |
+| `oxmapper-wasm` | Graph and mapping editor support in the browser | `wasm32-unknown-unknown` |
+| `oxmapper-esp` (planned) | ESP32 runtime | `esp-idf-svc` (std) first, `embassy` later |
 
 ### Browser
 
-Browsers não falam UDP nem multicast. Por isso o `oxmapper-wasm` roda o mesmo núcleo dentro da página e conversa com o `oxmapper-gateway` por WebSocket; o gateway só repassa pacotes OSC entre o WebSocket e a rede. A lógica do protocolo fica toda no browser, e o gateway pode ser burro e pequeno o bastante para rodar num Raspberry Pi ou no próprio notebook.
+Browsers cannot speak UDP, let alone multicast. So `oxmapper-wasm` runs the same core inside the page and talks to `oxmapper-gateway` over WebSocket; the gateway only relays OSC packets between the WebSocket and the network. All protocol logic lives in the browser, and the gateway stays small enough to run on a Raspberry Pi or on the user's laptop.
 
 ### Bela
 
-O Bela roda Linux, então usa o crate `oxmapper` normal. O cuidado é com a thread de áudio, que não pode bloquear nem alocar: a API para atualizar e ler sinais a partir dela deve usar filas sem lock, deixando rede e protocolo numa thread auxiliar.
+Bela runs Linux, so it uses the regular `oxmapper` crate. The constraint is the audio thread, which must never block or allocate: the API for updating and reading signals from that thread will use lock-free queues, keeping networking and protocol handling on an auxiliary thread.
 
 ### ESP32
 
-O caminho mais curto é `esp-idf-svc`, que oferece `std` e sockets com multicast, reaproveitando quase todo o runtime de desktop. Uma versão `no_std` com `embassy-net` vem depois, se memória ou consumo exigirem.
+The shortest path is `esp-idf-svc`, which provides `std` and sockets with multicast support, so most of the desktop runtime can be reused. A `no_std` version on top of `embassy-net` can come later if memory or power consumption require it.
 
-## Roteiro
+## Interoperability
 
-1. Codec OSC, registro de nome (`/name/probe`, `/name/registered`) e anúncio (`/device`). Meta: o device aparece no webmapper.
-2. Sinais e mapas diretos ou lineares entre um device oxmapper e um device em C.
-3. Gateway WebSocket e o primeiro grafo no browser.
-4. Motor de expressões, com os casos de `test/testparser.c` do libmapper como testes diferenciais.
-5. Instâncias, mapas convergentes e troca do local de processamento.
-6. Runtime ESP32.
+Every libmapper message is plain OSC over UDP or TCP. The `interop/` folder uses the official libmapper (through its Python package, which bundles the C library) as an oracle: it captures the real traffic and will run oxmapper devices against C devices.
 
-O libmapper em C (clonado ao lado, em `../libmapper`) serve de referência e de oráculo nos testes de interoperabilidade.
+## Status and roadmap
 
-## Licença
+1. OSC codec, name allocation (`/name/probe`, `/name/registered`) and announcement (`/sync`, `/device`). Goal: an oxmapper device shows up in webmapper. **Done:** a C `mpr_graph` discovers oxmapper devices and their signals, and Rust and C devices share name allocation correctly (see `interop/`).
+2. Signals and direct or linear maps between an oxmapper device and a C device.
+3. WebSocket gateway and a first graph view in the browser.
+4. Expression engine, using the cases in libmapper's `test/testparser.c` as differential tests.
+5. Instances, convergent maps and switching the map processing location.
+6. ESP32 runtime.
 
-LGPL-2.1-or-later, a mesma do libmapper, já que o código é escrito lendo a implementação original.
+## Trying it
+
+```sh
+cargo test
+cargo run -p oxmapper --example announce -- mydevice 30
+```
+
+While the example runs, the device should appear in webmapper or any other libmapper tool on the same network.
+
+## License
+
+LGPL-2.1-or-later, the same license as libmapper, since the code is written with the original implementation as reference.
