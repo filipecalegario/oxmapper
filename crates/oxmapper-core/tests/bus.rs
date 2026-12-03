@@ -4,7 +4,7 @@
 //! including the sender, as a real multicast socket with loopback does.
 
 use oxmapper_core::osc::{self, Arg, Message, Packet};
-use oxmapper_core::{Config, Device, Direction, Endpoint, Micros, SansIo, Signal, SignalType};
+use oxmapper_core::{Channel, Config, Device, Direction, Endpoint, Event, Micros, SansIo, Signal, SignalType};
 
 const T0: Micros = 1_800_000_000_000_000;
 const STEP: Micros = 10_000;
@@ -55,17 +55,44 @@ impl Net {
                     Endpoint::Bus => {
                         self.bus_log.extend(messages(&t.payload));
                         for d in self.devs.iter_mut() {
-                            d.handle_packet(peer(i as u8 + 1), &t.payload, self.now);
+                            d.handle_packet(Channel::Admin, peer(i as u8 + 1), &t.payload, self.now);
                         }
                     }
-                    to => {
-                        for m in messages(&t.payload) {
-                            self.unicast.push((to.clone(), m));
+                    to => match self.route(&to) {
+                        Some((dev, channel)) => {
+                            let from = peer(i as u8 + 1);
+                            self.devs[dev].handle_packet(channel, from, &t.payload, self.now);
                         }
-                    }
+                        None => {
+                            for m in messages(&t.payload) {
+                                self.unicast.push((to.clone(), m));
+                            }
+                        }
+                    },
                 }
             }
         }
+    }
+
+    /// Device `n` (1-based) has admin endpoint 10.0.0.n:9000+n and data
+    /// endpoint 10.0.0.n:7000+n-1 (its configured `@port`).
+    fn route(&self, to: &Endpoint) -> Option<(usize, Channel)> {
+        let Endpoint::Peer { addr: [10, 0, 0, n], port } = to else { return None };
+        let n = *n as usize;
+        if n == 0 || n > self.devs.len() {
+            return None;
+        }
+        if *port as usize == 9000 + n {
+            Some((n - 1, Channel::Admin))
+        } else if *port as usize == 7000 + n - 1 {
+            Some((n - 1, Channel::Data))
+        } else {
+            None
+        }
+    }
+
+    fn events(&mut self, dev: usize) -> Vec<Event> {
+        std::iter::from_fn(|| self.devs[dev].poll_event()).collect()
     }
 
     fn run_for(&mut self, us: Micros) {
@@ -84,7 +111,7 @@ impl Net {
     fn inject(&mut self, from: Endpoint, msg: Message) {
         let bytes = osc::encode(&Packet::Message(msg));
         for d in self.devs.iter_mut() {
-            d.handle_packet(from.clone(), &bytes, self.now);
+            d.handle_packet(Channel::Admin, from.clone(), &bytes, self.now);
         }
         self.flush();
     }
@@ -206,4 +233,179 @@ fn who_triggers_sync_and_logout_is_announced() {
     let last = net.bus_log.last().unwrap();
     assert_eq!(last.addr, "/logout");
     assert_eq!(last.args, [Arg::from("synth.1")]);
+}
+
+/// Two devices, `src.1/out` in 0..1 and `dst.1/in` in 0..100, both registered.
+fn mapped_pair() -> Net {
+    let mut net = Net::new(&[("src", 100), ("dst", 200)]);
+    net.devs[0].add_signal(Signal::new("out", Direction::Output, SignalType::Float).range(0.0, 1.0));
+    net.devs[1].add_signal(Signal::new("in", Direction::Input, SignalType::Float).range(0.0, 100.0));
+    net.run_for(1_200_000);
+    assert!(net.devs.iter().all(|d| d.is_registered()));
+    net
+}
+
+fn request_map(net: &mut Net, extra: &[(&str, Arg)]) {
+    let mut msg = Message::new("/map").arg("src.1/out").arg("->").arg("dst.1/in");
+    for (k, v) in extra {
+        msg = msg.arg(*k).arg(v.clone());
+    }
+    net.inject(peer(50), msg);
+    net.run_for(500_000);
+}
+
+fn activated(events: &[Event]) -> Option<Option<String>> {
+    events.iter().find_map(|e| match e {
+        Event::MapActivated { expr, .. } => Some(expr.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn map_with_default_linear_expression() {
+    let mut net = mapped_pair();
+    request_map(&mut net, &[]);
+    let src_events = net.events(0);
+    let expr = activated(&src_events).expect("source map active").expect("expression");
+    assert!(expr.starts_with("sMin=0;sMax=1;dMin=0;dMax=100;"), "{expr}");
+    assert!(activated(&net.events(1)).is_some(), "destination map active");
+
+    net.devs[0].set_value("out", &[0.25]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), Some(&[25.0][..]));
+    assert_eq!(net.events(1), [Event::Value { signal: "in".into(), value: vec![25.0] }]);
+}
+
+#[test]
+fn map_with_requested_expression_processed_at_source() {
+    let mut net = mapped_pair();
+    request_map(&mut net, &[("@expr", Arg::from("y=x*10+1"))]);
+    assert_eq!(activated(&net.events(0)), Some(Some("y=x*10+1".into())));
+    net.devs[0].set_value("out", &[0.3]);
+    net.flush();
+    let v = net.devs[1].value("in").unwrap()[0];
+    assert!((v - 4.0).abs() < 1e-5, "{v}");
+}
+
+#[test]
+fn map_processed_at_destination() {
+    let mut net = mapped_pair();
+    request_map(&mut net, &[("@expr", Arg::from("y=x*2")), ("@process_loc", Arg::from("dst"))]);
+    assert!(activated(&net.events(0)).is_some());
+    assert!(activated(&net.events(1)).is_some());
+    net.devs[0].set_value("out", &[0.5]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), Some(&[1.0][..]));
+}
+
+#[test]
+fn unsupported_expression_is_rejected_not_miscomputed() {
+    let mut net = mapped_pair();
+    request_map(&mut net, &[("@expr", Arg::from("y=sin(x)"))]);
+    let events = net.events(0);
+    assert!(events.iter().any(|e| matches!(e, Event::MapRejected { .. })), "{events:?}");
+    net.devs[0].set_value("out", &[0.5]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), None);
+}
+
+#[test]
+fn unmap_stops_data_on_both_sides() {
+    let mut net = mapped_pair();
+    request_map(&mut net, &[]);
+    net.events(0);
+    net.events(1);
+    let unmap = Message::new("/unmap").arg("src.1/out").arg("->").arg("dst.1/in");
+    net.inject(peer(50), unmap);
+    assert!(net.events(0).iter().any(|e| matches!(e, Event::MapRemoved { .. })));
+    assert!(net.events(1).iter().any(|e| matches!(e, Event::MapRemoved { .. })));
+    net.devs[0].set_value("out", &[1.0]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), None);
+}
+
+#[test]
+fn maps_survive_with_pings_and_die_on_logout() {
+    let mut net = mapped_pair();
+    request_map(&mut net, &[]);
+    net.run_for(40_000_000);
+    net.devs[0].set_value("out", &[1.0]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), Some(&[100.0][..]), "map should still be alive after 40 s");
+
+    net.devs[0].logout();
+    net.flush();
+    assert!(net.events(1).iter().any(|e| matches!(e, Event::MapRemoved { .. })));
+}
+
+/// Regression: C ignores a `/mapTo` or `/mapped` whose `@version` is lower
+/// than its own map version and then never becomes ready. Also checks that a
+/// source becomes ready as soon as the link connects when the peer's
+/// `/mapTo` arrived first (the order C uses).
+#[test]
+fn source_follows_c_peer_version_and_handshake_order() {
+    let mut net = Net::new(&[("r", 100)]);
+    net.devs[0].add_signal(Signal::new("out", Direction::Output, SignalType::Float).range(0.0, 1.0));
+    net.run_for(1_200_000);
+    let c_admin = Endpoint::Peer { addr: [10, 0, 0, 60], port: 4444 };
+    let map_id: i64 = 0x2000_0000_0000_0005;
+
+    let map_to = Message::new("/mapTo")
+        .arg("c.1/in")
+        .arg("<-")
+        .arg("r.1/out")
+        .arg("@id")
+        .arg(Arg::Long(map_id))
+        .arg("@expr")
+        .arg("y=x*10+1")
+        .arg("@process_loc")
+        .arg("src")
+        .arg("@version")
+        .arg(3)
+        .arg("@slot")
+        .arg(0)
+        .arg("@dst@length")
+        .arg(1)
+        .arg("@dst@type")
+        .arg(Arg::Char('f'));
+    net.inject(c_admin.clone(), map_to);
+    assert!(net.bus_log.iter().any(|m| m.addr == "/c.1/subscribe"), "source should ask for the peer's /device");
+
+    let device = Message::new("/device").arg("c.1").arg("@port").arg(7777);
+    net.inject(c_admin.clone(), device);
+    let sent: Vec<&Message> = net.unicast.iter().filter(|(to, _)| *to == c_admin).map(|(_, m)| m).collect();
+    let mapped = sent.iter().find(|m| m.addr == "/mapped").expect("source sends /mapped once linked");
+    let version = mapped.args.windows(2).find(|w| w[0].as_str() == Some("@version")).map(|w| w[1].clone());
+    assert_eq!(version, Some(Arg::Int(3)));
+
+    // C answers /mapped; the map activates and data flows to the data port.
+    let c_mapped = Message::new("/mapped").arg("c.1/in").arg("<-").arg("r.1/out").arg("@id").arg(Arg::Long(map_id));
+    net.inject(c_admin, c_mapped);
+    assert!(activated(&net.events(0)).is_some());
+    net.unicast.clear();
+    net.devs[0].set_value("out", &[0.5]);
+    net.flush();
+    let data_to = Endpoint::Peer { addr: [10, 0, 0, 60], port: 7777 };
+    let data: Vec<&Message> = net.unicast.iter().filter(|(to, _)| *to == data_to).map(|(_, m)| m).collect();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0].addr, "/in");
+    assert_eq!(data[0].args, [Arg::Float(6.0)]);
+}
+
+#[test]
+fn map_modify_changes_expression_at_processing_side() {
+    let mut net = mapped_pair();
+    request_map(&mut net, &[("@expr", Arg::from("y=x"))]);
+    let modify = Message::new("/map/modify").arg("src.1/out").arg("->").arg("dst.1/in").arg("@expr").arg("y=x*4");
+    net.inject(peer(50), modify);
+    net.devs[0].set_value("out", &[0.5]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), Some(&[2.0][..]));
+
+    // An expression we cannot evaluate keeps the previous one working.
+    let bad = Message::new("/map/modify").arg("src.1/out").arg("->").arg("dst.1/in").arg("@expr").arg("y=sin(x)");
+    net.inject(peer(50), bad);
+    net.devs[0].set_value("out", &[0.25]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), Some(&[1.0][..]));
 }

@@ -1,0 +1,60 @@
+[ 0.566] 192.168.1.190:15415 (48B)
+    #bundle tt=0xeebc241011131ec0
+      /name/probe ,si ['csrc.1', 1851955020]
+[ 0.732] 192.168.1.190:49317 (48B)
+    #bundle tt=0xeebc24103e02b841
+      /name/probe ,si ['rdst.1', 681031484]
+[ 1.580] 192.168.1.190:15415 (52B)
+    #bundle tt=0xeebc24111a11cb03
+      /name/registered ,s ['csrc.1']
+[ 1.608] 192.168.1.190:15415 (44B)
+    #bundle tt=0xeebc24111a269164
+      /sync ,si ['csrc.1', 2]
+[ 1.734] 192.168.1.190:49317 (52B)
+    #bundle tt=0xeebc2411417aeddc
+      /name/registered ,s ['rdst.1']
+[ 1.734] 192.168.1.190:49317 (44B)
+    #bundle tt=0xeebc2411417aeddc
+      /sync ,si ['rdst.1', 2]
+[ 3.446] 192.168.1.190:15417 (32B)
+    #bundle tt=0xeebc2412f5804d97
+      /who , []
+[ 3.447] 192.168.1.190:49317 (44B)
+    #bundle tt=0xeebc2412f7570c56
+      /sync ,si ['rdst.1', 2]
+[ 3.448] 192.168.1.190:15415 (44B)
+    #bundle tt=0xeebc2412f8096fea
+      /sync ,si ['csrc.1', 2]
+[ 3.448] 192.168.1.190:15417 (52B)
+    #bundle tt=0xeebc2412f85692b2
+      /rdst.1/subscribe ,s ['device']
+[ 3.449] 192.168.1.190:15417 (52B)
+    #bundle tt=0xeebc2412f896030b
+      /csrc.1/subscribe ,s ['device']
+[ 3.454] 192.168.1.190:15417 (104B)
+    #bundle tt=0xeebc2412f93e5fb6
+      /csrc.1/subscribe ,ssisiss ['all', '@lease', 60, '@version', -1, '@protocol', 'osc.tcp']
+[ 3.455] 192.168.1.190:15417 (104B)
+    #bundle tt=0xeebc2412fa07f66d
+      /rdst.1/subscribe ,ssisiss ['all', '@lease', 60, '@version', -1, '@protocol', 'osc.tcp']
+[ 3.492] 192.168.1.190:15417 (84B)
+    #bundle tt=0xeebc24130374794e
+      /map ,sssss ['csrc.1/out', '->', 'rdst.1/in', '@expr', 'y=x*10+1']
+[ 3.496] 192.168.1.190:49317 (52B)
+    #bundle tt=0xeebc241303c47e49
+      /csrc.1/subscribe ,s ['device']
+[ 3.507] 192.168.1.190:15415 (52B)
+    #bundle tt=0xeebc2413076b3bb8
+      /rdst.1/subscribe ,s ['device']
+[10.445] 192.168.1.190:49317 (44B)
+    #bundle tt=0xeebc2419f795e5af
+      /sync ,si ['rdst.1', 3]
+[10.485] 192.168.1.190:15415 (44B)
+    #bundle tt=0xeebc241a01b61bb0
+      /sync ,si ['csrc.1', 2]
+[10.553] 192.168.1.190:15415 (40B)
+    #bundle tt=0xeebc241a13262888
+      /logout ,s ['csrc.1']
+[10.730] 192.168.1.190:49317 (40B)
+    #bundle tt=0xeebc241a3fe004b7
+      /logout ,s ['rdst.1']

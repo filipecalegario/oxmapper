@@ -12,12 +12,14 @@
 extern crate alloc;
 
 pub mod device;
+pub mod expr;
 pub mod id;
+pub mod map;
 pub mod osc;
 
 use alloc::vec::Vec;
 
-pub use device::{Config, Device, Direction, Signal, SignalType};
+pub use device::{Config, Device, Direction, Event, Signal, SignalType};
 
 /// A point in time in microseconds since the Unix epoch. It is also used to
 /// stamp outgoing OSC bundles, so runtimes should use wall-clock time.
@@ -32,9 +34,24 @@ pub enum Endpoint {
     Peer { addr: [u8; 4], port: u16 },
 }
 
+/// Which socket a packet travels on.
+///
+/// libmapper keeps administration and signal data apart: every admin message
+/// (bus traffic included) is sent from one unicast "admin" socket, whose port
+/// peers learn from the packet source and reply to, while signal values go
+/// between per-device data sockets (the `@port` announced in `/device`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    /// Admin traffic: received on the bus or on the admin socket, sent from the admin socket.
+    Admin,
+    /// Signal data: received on and sent from the device data socket.
+    Data,
+}
+
 /// A serialized OSC packet, ready for the transport.
 #[derive(Clone, Debug)]
 pub struct Transmit {
+    pub channel: Channel,
     pub to: Endpoint,
     pub payload: Vec<u8>,
 }
@@ -46,7 +63,7 @@ pub struct Transmit {
 /// 2. `poll_transmit` until it returns `None`, sending each packet;
 /// 3. sleep until `poll_timeout` (or until another packet arrives) and call `handle_timeout`.
 pub trait SansIo {
-    fn handle_packet(&mut self, from: Endpoint, data: &[u8], now: Micros);
+    fn handle_packet(&mut self, channel: Channel, from: Endpoint, data: &[u8], now: Micros);
     fn handle_timeout(&mut self, now: Micros);
     fn poll_transmit(&mut self) -> Option<Transmit>;
     fn poll_timeout(&self) -> Option<Micros>;

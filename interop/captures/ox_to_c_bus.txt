@@ -1,0 +1,57 @@
+[ 0.478] 192.168.1.190:50321 (48B)
+    #bundle tt=0xeebc24216e9ccb7d
+      /name/probe ,si ['rsrc.1', 705280812]
+[ 0.551] 192.168.1.190:15432 (48B)
+    #bundle tt=0xeebc2421812a51e2
+      /name/probe ,si ['cdst.1', 1585394915]
+[ 1.480] 192.168.1.190:50321 (52B)
+    #bundle tt=0xeebc242273acb428
+      /name/registered ,s ['rsrc.1']
+[ 1.480] 192.168.1.190:50321 (44B)
+    #bundle tt=0xeebc242273acb428
+      /sync ,si ['rsrc.1', 2]
+[ 1.576] 192.168.1.190:15432 (52B)
+    #bundle tt=0xeebc24228c8d9f8f
+      /name/registered ,s ['cdst.1']
+[ 1.602] 192.168.1.190:15432 (44B)
+    #bundle tt=0xeebc24228ca98aa7
+      /sync ,si ['cdst.1', 2]
+[ 3.506] 192.168.1.190:15435 (32B)
+    #bundle tt=0xeebc242478d5e8d4
+      /who , []
+[ 3.509] 192.168.1.190:50321 (44B)
+    #bundle tt=0xeebc24247aa80064
+      /sync ,si ['rsrc.1', 2]
+[ 3.509] 192.168.1.190:15432 (44B)
+    #bundle tt=0xeebc24247a3b256f
+      /sync ,si ['cdst.1', 2]
+[ 3.510] 192.168.1.190:15435 (52B)
+    #bundle tt=0xeebc24247b586ca8
+      /rsrc.1/subscribe ,s ['device']
+[ 3.510] 192.168.1.190:15435 (52B)
+    #bundle tt=0xeebc24247b720c8c
+      /cdst.1/subscribe ,s ['device']
+[ 3.513] 192.168.1.190:15435 (104B)
+    #bundle tt=0xeebc24247c4ba0e7
+      /rsrc.1/subscribe ,ssisiss ['all', '@lease', 60, '@version', -1, '@protocol', 'osc.tcp']
+[ 3.514] 192.168.1.190:15435 (104B)
+    #bundle tt=0xeebc24247c84e831
+      /cdst.1/subscribe ,ssisiss ['all', '@lease', 60, '@version', -1, '@protocol', 'osc.tcp']
+[ 3.576] 192.168.1.190:15435 (84B)
+    #bundle tt=0xeebc24248bd2e945
+      /map ,sssss ['rsrc.1/out', '->', 'cdst.1/in', '@expr', 'y=x*10+1']
+[ 3.589] 192.168.1.190:15432 (52B)
+    #bundle tt=0xeebc24248ca1be2a
+      /rsrc.1/subscribe ,s ['device']
+[ 3.598] 192.168.1.190:50321 (52B)
+    #bundle tt=0xeebc2424922e5de1
+      /cdst.1/subscribe ,s ['device']
+[10.467] 192.168.1.190:50321 (40B)
+    #bundle tt=0xeebc242b70973109
+      /logout ,s ['rsrc.1']
+[10.468] 192.168.1.190:15432 (76B)
+    #bundle tt=0xeebc242b70b630a8
+      /rsrc.1/subscribe ,sisi ['@lease', 0, '@version', 0]
+[10.547] 192.168.1.190:15432 (40B)
+    #bundle tt=0xeebc242b850a569a
+      /logout ,s ['cdst.1']

@@ -11,16 +11,19 @@
 //! 4. Observers (webmapper, `mpr_graph`) send `/<name>/subscribe`; the device
 //!    replies to the sender with `/device` and one `/signal` per signal, and
 //!    keeps pinging subscribers with `/sync` until the lease expires.
+//!
+//! Maps, links and signal data live in [`crate::map`].
 
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use alloc::collections::VecDeque;
 
 use crate::id::{Rng, id_from_name};
+use crate::map::{Link, Map, RemoteSignal, Role};
 use crate::osc::{self, Arg, Message, Packet, TimeTag};
-use crate::{Endpoint, Micros, SansIo, Transmit};
+use crate::{Channel, Endpoint, Micros, SansIo, Transmit};
 
 /// Value reported in the `@lib_version` property.
 pub const LIB_VERSION: &str = concat!("oxmapper-", env!("CARGO_PKG_VERSION"));
@@ -54,7 +57,7 @@ pub enum SignalType {
 }
 
 impl SignalType {
-    fn tag(self) -> char {
+    pub(crate) fn tag(self) -> char {
         match self {
             SignalType::Int32 => 'i',
             SignalType::Float => 'f',
@@ -62,13 +65,35 @@ impl SignalType {
         }
     }
 
-    fn arg(self, v: f64) -> Arg {
+    pub(crate) fn arg(self, v: f64) -> Arg {
         match self {
             SignalType::Int32 => Arg::Int(v as i32),
             SignalType::Float => Arg::Float(v as f32),
             SignalType::Double => Arg::Double(v),
         }
     }
+
+    pub(crate) fn from_tag(c: char) -> Option<SignalType> {
+        match c {
+            'i' => Some(SignalType::Int32),
+            'f' => Some(SignalType::Float),
+            'd' => Some(SignalType::Double),
+            _ => None,
+        }
+    }
+}
+
+/// Something that happened on the network that the application may care about.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A local signal received a value from the network.
+    Value { signal: String, value: Vec<f64> },
+    /// A map involving one of our signals became active.
+    MapActivated { id: u64, src: String, dst: String, expr: Option<String> },
+    /// A map involving one of our signals was removed.
+    MapRemoved { id: u64, src: String, dst: String },
+    /// A requested map could not be honoured (e.g. unsupported expression).
+    MapRejected { src: String, dst: String, reason: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,9 +157,9 @@ enum CollisionCheck {
 }
 
 #[derive(Clone, Debug)]
-struct Subscriber {
-    endpoint: Endpoint,
-    flags: u32,
+pub(crate) struct Subscriber {
+    pub(crate) endpoint: Endpoint,
+    pub(crate) flags: u32,
     lease_expires: f64,
 }
 
@@ -153,24 +178,33 @@ pub struct Config {
 
 pub struct Device {
     prefix: String,
-    name: String,
-    id: u64,
+    pub(crate) name: String,
+    pub(crate) id: u64,
     port: u16,
     random_id: i32,
-    version: i32,
-    signals: Vec<Signal>,
+    pub(crate) version: i32,
+    pub(crate) signals: Vec<Signal>,
+    /// Current value of each signal, same order as `signals`.
+    pub(crate) values: Vec<Option<Vec<f64>>>,
     alloc: Allocator,
     registered: bool,
     force_ping: bool,
     next_bus_ping: f64,
     next_sub_ping: f64,
-    subscribers: Vec<Subscriber>,
-    rng: Rng,
-    now: Micros,
+    pub(crate) subscribers: Vec<Subscriber>,
+    pub(crate) rng: Rng,
+    pub(crate) now: Micros,
     outbox: VecDeque<Transmit>,
+    pub(crate) events: VecDeque<Event>,
+    /// Source of unique ids for maps and slots, like the C graph's resource counter.
+    pub(crate) counter: u32,
+    pub(crate) maps: Vec<Map>,
+    pub(crate) links: Vec<Link>,
+    /// What we know about remote signals, by full name (`dev.1/sig`).
+    pub(crate) remote_signals: BTreeMap<String, RemoteSignal>,
 }
 
-fn secs(us: Micros) -> f64 {
+pub(crate) fn secs(us: Micros) -> f64 {
     us as f64 / 1e6
 }
 
@@ -196,6 +230,7 @@ impl Device {
             random_id,
             version: 0,
             signals: Vec::new(),
+            values: Vec::new(),
             alloc: Allocator {
                 val: 1,
                 collision_count: 0,
@@ -212,6 +247,11 @@ impl Device {
             rng: Rng::new(random_id as u32 ^ (now as u32)),
             now,
             outbox: VecDeque::new(),
+            events: VecDeque::new(),
+            counter: 0x1000,
+            maps: Vec::new(),
+            links: Vec::new(),
+            remote_signals: BTreeMap::new(),
         };
         dev.probe_name(1);
         dev
@@ -236,7 +276,27 @@ impl Device {
 
     pub fn add_signal(&mut self, sig: Signal) {
         self.signals.push(sig);
+        self.values.push(None);
         self.version += 1;
+    }
+
+    pub(crate) fn signal_index(&self, name: &str) -> Option<usize> {
+        self.signals.iter().position(|s| s.name == name)
+    }
+
+    /// Current value of a local signal, if it has one.
+    pub fn value(&self, signal: &str) -> Option<&[f64]> {
+        self.values[self.signal_index(signal)?].as_deref()
+    }
+
+    /// Next event for the application, if any.
+    pub fn poll_event(&mut self) -> Option<Event> {
+        self.events.pop_front()
+    }
+
+    pub(crate) fn next_resource_id(&mut self) -> u32 {
+        self.counter += 1;
+        self.counter
     }
 
     /// Announce that this device is leaving. Call before dropping it, then
@@ -251,21 +311,40 @@ impl Device {
     // -----------------------------------------------------------------------
     // Output helpers
 
-    fn send(&mut self, to: Endpoint, msgs: Vec<Message>) {
+    /// Queue admin messages, bundled, as C does.
+    pub(crate) fn send(&mut self, to: Endpoint, msgs: Vec<Message>) {
+        self.send_on(Channel::Admin, to, msgs);
+    }
+
+    pub(crate) fn send_on(&mut self, channel: Channel, to: Endpoint, msgs: Vec<Message>) {
+        if msgs.is_empty() {
+            return;
+        }
         let packet = Packet::Bundle {
             time: TimeTag::from_unix_micros(self.now),
             content: msgs.into_iter().map(Packet::Message).collect(),
         };
-        self.outbox.push_back(Transmit { to, payload: osc::encode(&packet) });
+        self.outbox.push_back(Transmit { channel, to, payload: osc::encode(&packet) });
+    }
+
+    /// Send to every subscriber interested in any of `wanted` flags.
+    pub(crate) fn send_to_subscribers(&mut self, wanted: u32, msgs: Vec<Message>) {
+        let targets: Vec<Endpoint> =
+            self.subscribers.iter().filter(|s| s.flags & wanted != 0).map(|s| s.endpoint.clone()).collect();
+        for to in targets {
+            self.send(to, msgs.clone());
+        }
     }
 
     fn sync_msg(&self) -> Message {
         Message::new("/sync").arg(self.name.as_str()).arg(self.version)
     }
 
-    fn device_msg(&self) -> Message {
+    pub(crate) fn device_msg(&self) -> Message {
         let ins = self.signals.iter().filter(|s| s.direction == Direction::Input).count();
         let outs = self.signals.len() - ins;
+        let maps_in = self.maps.iter().filter(|m| m.active && m.role == Role::Dst).count() as i32;
+        let maps_out = self.maps.iter().filter(|m| m.active && m.role == Role::Src).count() as i32;
         // Same property order as libmapper, which keeps its tables sorted.
         Message::new("/device")
             .arg(self.name.as_str())
@@ -276,9 +355,9 @@ impl Device {
             .arg("@linked")
             .arg("none")
             .arg("@num_maps_in")
-            .arg(0)
+            .arg(maps_in)
             .arg("@num_maps_out")
-            .arg(0)
+            .arg(maps_out)
             .arg("@num_sigs_in")
             .arg(ins as i32)
             .arg("@num_sigs_out")
@@ -291,8 +370,9 @@ impl Device {
             .arg(self.version)
     }
 
-    fn signal_msg(&self, idx: usize) -> Message {
+    pub(crate) fn signal_msg(&self, idx: usize) -> Message {
         let s = &self.signals[idx];
+        let active = |r: Role| self.maps.iter().filter(|m| m.active && m.local_sig == idx && m.role == r).count() as i32;
         let mut m = Message::new("/signal")
             .arg(format!("{}/{}", self.name, s.name))
             .arg("@direction")
@@ -322,9 +402,9 @@ impl Device {
             .arg("@num_inst")
             .arg(1)
             .arg("@num_maps_in")
-            .arg(0)
+            .arg(active(Role::Dst))
             .arg("@num_maps_out")
-            .arg(0)
+            .arg(active(Role::Src))
             .arg("@period")
             .arg(Arg::Float(-1.0))
             .arg("@steal")
@@ -459,6 +539,7 @@ impl Device {
 
     /// `/logout <name>`: a peer left, so its ordinal may be free again.
     fn on_logout(&mut self, name: &str) {
+        self.forget_device(name);
         if !self.alloc.locked {
             return;
         }
@@ -536,6 +617,15 @@ impl Device {
                 }
             }
         }
+        for m in &self.maps {
+            let wanted = match m.role {
+                Role::Dst => flags & flags::MAP_IN != 0,
+                Role::Src => flags & flags::MAP_OUT != 0,
+            };
+            if m.active && wanted {
+                msgs.push(self.map_msg(m, "/mapped"));
+            }
+        }
         self.send(from, msgs);
     }
 
@@ -548,6 +638,7 @@ impl Device {
             return;
         }
         let now = secs(self.now);
+        self.map_housekeeping(now);
 
         if now >= self.next_sub_ping {
             self.next_sub_ping = now + 2.0;
@@ -574,6 +665,19 @@ impl Device {
 
     fn handle_message(&mut self, from: &Endpoint, m: &Message) {
         let a = &m.args;
+        if self.registered {
+            match m.addr.as_str() {
+                "/device" => return self.on_device(from, a),
+                "/signal" => return self.on_signal(a),
+                "/map" => return self.on_map(a),
+                "/mapTo" => return self.on_map_to(a),
+                "/mapped" => return self.on_mapped(a),
+                "/map/modify" => return self.on_map_modify(a),
+                "/unmap" => return self.on_unmap(a),
+                "/ping" => return self.on_ping(a),
+                _ => {}
+            }
+        }
         match m.addr.as_str() {
             "/name/probe" => {
                 if let (Some(name), Some(temp_id)) = (a.first().and_then(Arg::as_str), a.get(1).and_then(Arg::as_int)) {
@@ -612,13 +716,16 @@ impl Device {
 }
 
 impl SansIo for Device {
-    fn handle_packet(&mut self, from: Endpoint, data: &[u8], now: Micros) {
+    fn handle_packet(&mut self, channel: Channel, from: Endpoint, data: &[u8], now: Micros) {
         self.now = self.now.max(now);
         let Ok(packet) = osc::decode(data) else { return };
         let mut msgs = Vec::new();
         packet.for_each_message(&mut |m| msgs.push(m.clone()));
         for m in &msgs {
-            self.handle_message(&from, m);
+            match channel {
+                Channel::Admin => self.handle_message(&from, m),
+                Channel::Data => self.on_data(m),
+            }
         }
     }
 
@@ -636,7 +743,8 @@ impl SansIo for Device {
             // Allocation decisions happen at 0.25 s granularity.
             return Some(self.now + 50_000);
         }
-        let next = self.next_bus_ping.min(self.next_sub_ping);
+        // Links and staged maps need attention at sub-second granularity.
+        let next = self.next_bus_ping.min(self.next_sub_ping).min(secs(self.now) + 0.1);
         Some(micros(next).max(self.now))
     }
 }

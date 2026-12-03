@@ -39,7 +39,7 @@ Every libmapper message is plain OSC over UDP or TCP. The `interop/` folder uses
 ## Status and roadmap
 
 1. OSC codec, name allocation (`/name/probe`, `/name/registered`) and announcement (`/sync`, `/device`). Goal: an oxmapper device shows up in webmapper. **Done:** a C `mpr_graph` discovers oxmapper devices and their signals, and Rust and C devices share name allocation correctly (see `interop/`).
-2. Signals and direct or linear maps between an oxmapper device and a C device.
+2. Signals and direct or linear maps between an oxmapper device and a C device. **Done:** maps requested by a C graph work in both directions (Rust to C, C to Rust, Rust to Rust), with libmapper's default linear expression or simple expressions like `y=x*10+1`, processing at the source or the destination, live expression changes (`/map/modify`), unmapping, and link pings that keep maps alive. The handshake is documented in `docs/protocol-maps.md`. Limits for now: one-to-one maps only, no instances, and only linear arithmetic expressions (anything else is rejected rather than miscomputed until phase 4).
 3. WebSocket gateway and a first graph view in the browser.
 4. Expression engine, using the cases in libmapper's `test/testparser.c` as differential tests.
 5. Instances, convergent maps and switching the map processing location.
@@ -49,10 +49,12 @@ Every libmapper message is plain OSC over UDP or TCP. The `interop/` folder uses
 
 ```sh
 cargo test
-cargo run -p oxmapper --example announce -- mydevice 30
+cargo run -p oxmapper --example instrument -- mydevice 60 --ramp
 ```
 
-While the example runs, the device should appear in webmapper or any other libmapper tool on the same network.
+While the example runs, the device should appear in webmapper or any other libmapper tool on the same network; map its `out` signal to any input and you should see a ramp. Set `OXMAPPER_TRACE=1` to print every admin message the device sends and receives.
+
+The device uses the network interface libmapper itself would choose (the last active IPv4 interface, skipping VPN tunnels), so Rust and C devices on the same machine meet on the same network. Use `Options::interface` to pick another one.
 
 ## License
 

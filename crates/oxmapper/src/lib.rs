@@ -19,10 +19,10 @@ use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use oxmapper_core::{Endpoint, Micros, SansIo};
+use oxmapper_core::{Channel, Endpoint, Micros, SansIo};
 use socket2::{Domain, Protocol, Socket, Type};
 
-pub use oxmapper_core::{Direction, Signal, SignalType};
+pub use oxmapper_core::{Direction, Event, Signal, SignalType};
 
 /// Default libmapper multicast group and port.
 pub const BUS_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 1, 3);
@@ -40,17 +40,92 @@ fn random_i32() -> i32 {
     (h.finish() as i32) & i32::MAX
 }
 
-fn bus_socket(group: Ipv4Addr, port: u16) -> io::Result<UdpSocket> {
+/// Network interface used for the bus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Interface {
+    pub name: String,
+    pub addr: Ipv4Addr,
+}
+
+/// Pick the interface the way libmapper's `get_iface_addr` does, so that Rust
+/// and C devices on the same machine end up on the same network: the last
+/// IPv4 interface reported by the OS, skipping `utun*` tunnels, unless
+/// `preferred` names one. Falls back to loopback.
+pub fn choose_interface(preferred: Option<&str>) -> io::Result<Interface> {
+    let mut chosen = None;
+    let mut loopback = None;
+    for i in if_addrs::get_if_addrs()? {
+        let std::net::IpAddr::V4(addr) = i.ip() else { continue };
+        if addr.is_unspecified() {
+            continue;
+        }
+        let is_preferred = preferred == Some(i.name.as_str());
+        if i.name.starts_with("utun") && !is_preferred {
+            continue;
+        }
+        let iface = Interface { name: i.name.clone(), addr };
+        if addr.is_loopback() {
+            loopback = Some(iface.clone());
+        }
+        chosen = Some(iface);
+        if is_preferred {
+            break;
+        }
+    }
+    chosen.or(loopback).ok_or_else(|| io::Error::new(ErrorKind::NotFound, "no IPv4 interface"))
+}
+
+/// Options for [`Device::with_options`].
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Interface name, e.g. `"en0"`. `None` follows libmapper's default choice.
+    pub interface: Option<String>,
+    pub group: Ipv4Addr,
+    pub port: u16,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { interface: None, group: BUS_GROUP, port: BUS_PORT }
+    }
+}
+
+fn bus_socket(group: Ipv4Addr, port: u16, iface: Ipv4Addr) -> io::Result<UdpSocket> {
     let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     s.set_reuse_address(true)?;
     #[cfg(unix)]
     s.set_reuse_port(true)?;
     s.bind(&SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port).into())?;
-    s.join_multicast_v4(&group, &Ipv4Addr::UNSPECIFIED)?;
+    s.join_multicast_v4(&group, &iface)?;
+    s.set_nonblocking(true)?;
+    Ok(s.into())
+}
+
+/// The unicast socket every admin message is sent from (bus traffic too),
+/// as libmapper's "mesh" socket. Peers reply to its port.
+fn admin_socket(iface: Ipv4Addr) -> io::Result<UdpSocket> {
+    let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    s.bind(&SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0).into())?;
+    s.set_multicast_if_v4(&iface)?;
     // The allocation protocol relies on hearing our own probes.
     s.set_multicast_loop_v4(true)?;
     s.set_multicast_ttl_v4(1)?;
+    s.set_nonblocking(true)?;
     Ok(s.into())
+}
+
+/// Print an admin packet when `OXMAPPER_TRACE` is set (debugging aid).
+fn trace(dir: &str, peer: SocketAddr, payload: &[u8]) {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ENABLED.get_or_init(|| std::env::var_os("OXMAPPER_TRACE").is_some()) {
+        return;
+    }
+    let Ok(packet) = oxmapper_core::osc::decode(payload) else { return };
+    packet.for_each_message(&mut |m| {
+        if !matches!(m.addr.as_str(), "/sync" | "/name/probe" | "/name/registered") {
+            eprintln!("{dir} {peer} {} {:?}", m.addr, m.args);
+        }
+    });
 }
 
 fn to_socket_addr(ep: &Endpoint, group: Ipv4Addr, port: u16) -> SocketAddr {
@@ -68,24 +143,36 @@ fn to_endpoint(addr: SocketAddr) -> Option<Endpoint> {
 }
 
 /// A libmapper device running on the standard library's networking.
+///
+/// Call [`Device::poll`] regularly; it sends and receives everything. Values
+/// arriving on input signals are reported through [`Device::poll_event`] and
+/// [`Device::value`]; [`Device::set_value`] updates a signal and sends it
+/// through its maps.
 pub struct Device {
     core: oxmapper_core::Device,
+    /// Joined to the multicast group; receive only.
     bus: UdpSocket,
-    /// Receives signal data. Bound now so that `@port` is real; read in phase 2.
+    /// Sends all admin traffic and receives unicast admin replies.
+    admin: UdpSocket,
+    /// Receives and sends signal data; its port is announced as `@port`.
     data: UdpSocket,
     group: Ipv4Addr,
     port: u16,
+    iface: Interface,
     buf: Vec<u8>,
 }
 
 impl Device {
     /// Create a device on the default bus (224.0.1.3:7570).
     pub fn new(prefix: &str) -> io::Result<Self> {
-        Self::with_bus(prefix, BUS_GROUP, BUS_PORT)
+        Self::with_options(prefix, Options::default())
     }
 
-    pub fn with_bus(prefix: &str, group: Ipv4Addr, port: u16) -> io::Result<Self> {
-        let bus = bus_socket(group, port)?;
+    pub fn with_options(prefix: &str, opts: Options) -> io::Result<Self> {
+        let Options { interface, group, port } = opts;
+        let iface = choose_interface(interface.as_deref())?;
+        let bus = bus_socket(group, port, iface.addr)?;
+        let admin = admin_socket(iface.addr)?;
         let data = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         data.set_nonblocking(true)?;
         let config = oxmapper_core::Config {
@@ -94,13 +181,18 @@ impl Device {
             random_id: random_i32(),
         };
         let core = oxmapper_core::Device::new(config, now_micros());
-        let mut dev = Device { core, bus, data, group, port, buf: vec![0; 65536] };
+        let mut dev = Device { core, bus, admin, data, group, port, iface, buf: vec![0; 65536] };
         dev.flush()?;
         Ok(dev)
     }
 
     pub fn name(&self) -> &str {
         self.core.name()
+    }
+
+    /// The network interface this device uses.
+    pub fn interface(&self) -> &Interface {
+        &self.iface
     }
 
     pub fn is_ready(&self) -> bool {
@@ -111,6 +203,24 @@ impl Device {
         self.core.add_signal(sig);
     }
 
+    /// Update a local signal and send it through its maps. Returns false if
+    /// the signal does not exist.
+    pub fn set_value(&mut self, signal: &str, value: &[f64]) -> io::Result<bool> {
+        let found = self.core.set_value(signal, value);
+        self.flush()?;
+        Ok(found)
+    }
+
+    /// Current value of a local signal.
+    pub fn value(&self, signal: &str) -> Option<&[f64]> {
+        self.core.value(signal)
+    }
+
+    /// Next event (incoming value, map activated or removed), if any.
+    pub fn poll_event(&mut self) -> Option<Event> {
+        self.core.poll_event()
+    }
+
     /// Access the protocol core directly.
     pub fn core(&self) -> &oxmapper_core::Device {
         &self.core
@@ -119,7 +229,14 @@ impl Device {
     fn flush(&mut self) -> io::Result<()> {
         while let Some(t) = self.core.poll_transmit() {
             let to = to_socket_addr(&t.to, self.group, self.port);
-            if let Err(e) = self.bus.send_to(&t.payload, to) {
+            let socket = match t.channel {
+                Channel::Admin => &self.admin,
+                Channel::Data => &self.data,
+            };
+            if t.channel == Channel::Admin {
+                trace(">>", to, &t.payload);
+            }
+            if let Err(e) = socket.send_to(&t.payload, to) {
                 // A vanished peer must not take the device down.
                 if t.to == Endpoint::Bus {
                     return Err(e);
@@ -129,34 +246,50 @@ impl Device {
         Ok(())
     }
 
+    /// Read every pending datagram from all sockets. Returns how many were handled.
+    fn drain(&mut self) -> io::Result<usize> {
+        let mut handled = 0;
+        for (socket, channel) in [(0, Channel::Admin), (1, Channel::Admin), (2, Channel::Data)] {
+            loop {
+                let sock = match socket {
+                    0 => &self.bus,
+                    1 => &self.admin,
+                    _ => &self.data,
+                };
+                match sock.recv_from(&mut self.buf) {
+                    Ok((n, addr)) => {
+                        if channel == Channel::Admin {
+                            trace("<<", addr, &self.buf[..n]);
+                        }
+                        if let Some(from) = to_endpoint(addr) {
+                            self.core.handle_packet(channel, from, &self.buf[..n], now_micros());
+                            handled += 1;
+                        }
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                    // ICMP "port unreachable" from a vanished peer shows up here on some systems.
+                    Err(e) if e.kind() == ErrorKind::ConnectionReset => break,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(handled)
+    }
+
     /// Process network traffic and timers for up to `timeout`.
     pub fn poll(&mut self, timeout: Duration) -> io::Result<()> {
         let deadline = Instant::now() + timeout;
         loop {
+            let handled = self.drain()?;
             self.core.handle_timeout(now_micros());
             self.flush()?;
-
-            let now = Instant::now();
-            if now >= deadline {
+            if Instant::now() >= deadline {
                 return Ok(());
             }
-            let mut wait = deadline - now;
-            if let Some(t) = self.core.poll_timeout() {
-                let until = Duration::from_micros(t.saturating_sub(now_micros()));
-                wait = wait.min(until);
+            if handled == 0 {
+                // Three sockets without a poller: short sleeps keep latency low.
+                std::thread::sleep(Duration::from_millis(1));
             }
-            self.bus.set_read_timeout(Some(wait.max(Duration::from_millis(1))))?;
-            match self.bus.recv_from(&mut self.buf) {
-                Ok((n, from)) => {
-                    if let Some(from) = to_endpoint(from) {
-                        self.core.handle_packet(from, &self.buf[..n], now_micros());
-                    }
-                }
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
-                Err(e) => return Err(e),
-            }
-            // Signal data is not handled yet; keep the socket from filling up.
-            while self.data.recv_from(&mut self.buf).is_ok() {}
         }
     }
 }

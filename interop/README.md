@@ -5,26 +5,39 @@ These scripts use the official libmapper (the `libmapper` Python package bundles
 | Script | What it does |
 | --- | --- |
 | `sniff.py [seconds]` | Joins the multicast bus and prints every OSC message, bundles included. |
-| `c_device.py [seconds] [name]` | Runs a C device with one output and one input signal. |
+| `c_device.py [seconds] [name] [--ramp]` | Runs a C device with one output and one input signal; prints every value received, and with `--ramp` sends a value every 100 ms. |
 | `c_graph.py [seconds]` | Runs a C observer (`mpr.Graph`, as webmapper does) and prints the devices and signals it discovers. |
 | `subscribe_probe.py <device> [seconds]` | Subscribes to a device with raw OSC and prints its unicast replies. |
+| `c_map.py <src> <dst> [seconds] [expr] [--modify=S:EXPR] [--unmap-after=S]` | Asks the network for a map, as webmapper does, optionally editing its expression or releasing it later. |
 
 ## Checks done so far
 
-Observing a Rust device from C:
+Build the Rust instrument first: `cargo build -p oxmapper --examples`. It has the same signals as `c_device.py` and accepts the same `--ramp` flag.
 
 ```sh
-cargo build -p oxmapper --example announce
-../target/debug/examples/announce oxdev 10 &
+I=../target/debug/examples/instrument
+
+# Discovery: a C observer lists the Rust device and its signals.
+$I oxdev 10 &
 uv run python c_graph.py 4
-```
 
-Name allocation between Rust and C devices sharing a prefix (each order should end with `shared.1` and `shared.2`):
-
-```sh
-../target/debug/examples/announce shared 7 &
+# Name allocation between Rust and C devices sharing a prefix (expect shared.1 and shared.2).
+$I shared 7 &
 sleep 1.5; uv run python c_device.py 4 shared
+
+# C source to Rust destination: the C side evaluates the expression.
+uv run python c_device.py 10 csrc --ramp &
+$I rdst 10 &
+sleep 2.5; uv run python c_map.py csrc.1/out rdst.1/in 3 "y=x*10+1"
+
+# Rust source to C destination: the Rust side evaluates it. Then edit the
+# expression and finally unmap, all from the C graph.
+$I rsrc 40 --ramp &
+uv run python c_device.py 40 cdst &
+sleep 2.5; uv run python c_map.py rsrc.1/out cdst.1/in 34 "y=x" --modify=2:y=x*1000 --unmap-after=30
 ```
+
+On a machine with several network interfaces the sniffer listens on all of them, while devices use the one libmapper picks (the last active IPv4 interface).
 
 ## Captures
 
