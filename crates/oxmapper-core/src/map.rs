@@ -26,7 +26,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::device::{Device, Direction, Event, SignalType, flags, secs};
-use crate::expr::{self, Expr};
+use crate::expr::{self, Expr, Signature, Time};
 use crate::id::id_from_name;
 use crate::osc::{Arg, Message};
 use crate::{Channel, Endpoint};
@@ -223,14 +223,23 @@ impl Device {
         self.links.iter().position(|l| l.remote == remote)
     }
 
-    fn find_map(&self, id: Option<u64>, role: Role, local_sig: usize, remote: (&str, &str)) -> Option<usize> {
+    fn find_map(
+        &self,
+        id: Option<u64>,
+        role: Role,
+        local_sig: usize,
+        remote: (&str, &str),
+    ) -> Option<usize> {
         if let Some(id) = id
             && let Some(i) = self.maps.iter().position(|m| m.id == id)
         {
             return Some(i);
         }
         self.maps.iter().position(|m| {
-            m.role == role && m.local_sig == local_sig && m.remote_dev == remote.0 && m.remote_sig == remote.1
+            m.role == role
+                && m.local_sig == local_sig
+                && m.remote_dev == remote.0
+                && m.remote_sig == remote.1
         })
     }
 
@@ -262,7 +271,12 @@ impl Device {
             Role::Src => "->",
             Role::Dst => "<-",
         };
-        let mut msg = Message::new(cmd).arg(local).arg(arrow).arg(m.remote_full()).arg("@id").arg(Arg::Long(m.id as i64));
+        let mut msg = Message::new(cmd)
+            .arg(local)
+            .arg(arrow)
+            .arg(m.remote_full())
+            .arg("@id")
+            .arg(Arg::Long(m.id as i64));
         if cmd == "/unmap" || cmd == "/unmapped" {
             return msg.arg("@version").arg(m.version);
         }
@@ -307,7 +321,11 @@ impl Device {
         let l = &mut self.links[li];
         let Some(to) = l.admin.clone() else { return };
         l.ping_sent_id = l.ping_sent_id.wrapping_add(1).max(0);
-        let elapsed = if l.ever_pinged { now - l.ping_rcvd_time } else { 0.0 };
+        let elapsed = if l.ever_pinged {
+            now - l.ping_rcvd_time
+        } else {
+            0.0
+        };
         l.next_ping = now + 5.0 + jitter;
         let msg = Message::new("/ping")
             .arg(Arg::Long(id as i64))
@@ -320,7 +338,12 @@ impl Device {
     /// Send `/signal` for our end and the given map command to the peer.
     fn send_map_state(&mut self, mi: usize, cmd: &str) {
         let m = &self.maps[mi];
-        let Some(to) = self.link_index(&m.remote_dev).and_then(|li| self.links[li].admin.clone()) else { return };
+        let Some(to) = self
+            .link_index(&m.remote_dev)
+            .and_then(|li| self.links[li].admin.clone())
+        else {
+            return;
+        };
         let msgs = vec![self.signal_msg(m.local_sig), self.map_msg(m, cmd)];
         self.send(to, msgs);
     }
@@ -331,7 +354,11 @@ impl Device {
             Role::Src => flags::MAP_OUT,
             Role::Dst => flags::MAP_IN,
         };
-        let msgs = vec![self.device_msg(), self.signal_msg(m.local_sig), self.map_msg(m, cmd)];
+        let msgs = vec![
+            self.device_msg(),
+            self.signal_msg(m.local_sig),
+            self.map_msg(m, cmd),
+        ];
         self.send_to_subscribers(wanted | flags::DEVICE, msgs);
     }
 
@@ -357,31 +384,52 @@ impl Device {
             next_ping: now,
         });
         // No @lease: a one-shot request. "@lease 0" would mean unsubscribe.
-        self.send(Endpoint::Bus, vec![Message::new(format!("/{remote}/subscribe")).arg("device")]);
+        self.send(
+            Endpoint::Bus,
+            vec![Message::new(format!("/{remote}/subscribe")).arg("device")],
+        );
         self.links.len() - 1
     }
 
     /// `/device <name> @port <p> ...`: connect a pending link.
     pub(crate) fn on_device(&mut self, from: &Endpoint, args: &[Arg]) {
-        let Some(name) = args.first().and_then(Arg::as_str) else { return };
+        let Some(name) = args.first().and_then(Arg::as_str) else {
+            return;
+        };
         if name == self.name {
             return;
         }
-        let Some(li) = self.link_index(name) else { return };
+        let Some(li) = self.link_index(name) else {
+            return;
+        };
         if self.links[li].admin.is_some() {
             return;
         }
-        let port = args.windows(2).find(|w| w[0].as_str() == Some("@port")).and_then(|w| w[1].as_int());
-        let (Some(port), Endpoint::Peer { addr, .. }) = (port, from) else { return };
+        let port = args
+            .windows(2)
+            .find(|w| w[0].as_str() == Some("@port"))
+            .and_then(|w| w[1].as_int());
+        let (Some(port), Endpoint::Peer { addr, .. }) = (port, from) else {
+            return;
+        };
         let l = &mut self.links[li];
         l.admin = Some(from.clone());
-        l.data = Some(Endpoint::Peer { addr: *addr, port: port as u16 });
+        l.data = Some(Endpoint::Peer {
+            addr: *addr,
+            port: port as u16,
+        });
         self.send_ping(li);
 
-        let waiting: Vec<u64> =
-            self.maps.iter().filter(|m| m.remote_dev == name && !m.active).map(|m| m.id).collect();
+        let waiting: Vec<u64> = self
+            .maps
+            .iter()
+            .filter(|m| m.remote_dev == name && !m.active)
+            .map(|m| m.id)
+            .collect();
         for id in waiting {
-            let Some(mi) = self.maps.iter().position(|m| m.id == id) else { continue };
+            let Some(mi) = self.maps.iter().position(|m| m.id == id) else {
+                continue;
+            };
             self.send_map_state(mi, "/mapTo");
             // The peer's /mapTo may already have told us everything we need.
             if self.update_status(mi) && self.maps[mi].ready {
@@ -392,8 +440,12 @@ impl Device {
 
     /// `/signal <dev/sig> @length <n> @type <c> ...`: remember remote signal properties.
     pub(crate) fn on_signal(&mut self, args: &[Arg]) {
-        let Some(full) = args.first().and_then(Arg::as_str) else { return };
-        let Some((dev, _)) = split_full(full) else { return };
+        let Some(full) = args.first().and_then(Arg::as_str) else {
+            return;
+        };
+        let Some((dev, _)) = split_full(full) else {
+            return;
+        };
         if dev == self.name {
             return;
         }
@@ -423,8 +475,13 @@ impl Device {
 
     /// `/ping <dev id> <sent id> <last received id> <elapsed>`
     pub(crate) fn on_ping(&mut self, args: &[Arg]) {
-        let (Some(Arg::Long(id)), Some(sent)) = (args.first(), args.get(1).and_then(Arg::as_int)) else { return };
-        let Some(li) = self.links.iter().position(|l| l.remote_id == *id as u64) else { return };
+        let (Some(Arg::Long(id)), Some(sent)) = (args.first(), args.get(1).and_then(Arg::as_int))
+        else {
+            return;
+        };
+        let Some(li) = self.links.iter().position(|l| l.remote_id == *id as u64) else {
+            return;
+        };
         let now = secs(self.now);
         let l = &mut self.links[li];
         l.ping_rcvd_id = sent;
@@ -451,7 +508,10 @@ impl Device {
             if let Some(n) = a.int(&format!("{remote_prefix}@length")) {
                 rs.length = Some(n);
             }
-            if let Some(Arg::Char(c)) = a.get(&format!("{remote_prefix}@type")).and_then(|v| v.first()) {
+            if let Some(Arg::Char(c)) = a
+                .get(&format!("{remote_prefix}@type"))
+                .and_then(|v| v.first())
+            {
                 rs.ty = SignalType::from_tag(*c);
             }
         }
@@ -483,8 +543,19 @@ impl Device {
         }
     }
 
-    fn new_map(&mut self, id: u64, role: Role, local_sig: usize, remote_dev: &str, remote_sig: &str) -> usize {
-        let slot = if role == Role::Dst { self.next_resource_id() as i32 } else { -1 };
+    fn new_map(
+        &mut self,
+        id: u64,
+        role: Role,
+        local_sig: usize,
+        remote_dev: &str,
+        remote_sig: &str,
+    ) -> usize {
+        let slot = if role == Role::Dst {
+            self.next_resource_id() as i32
+        } else {
+            -1
+        };
         self.maps.push(Map {
             id,
             role,
@@ -524,14 +595,31 @@ impl Device {
             };
             self.maps[mi].expr_str = Some(expr::default_expression(src, dst));
         }
-        let m = &mut self.maps[mi];
+        let m = &self.maps[mi];
+        let local = &self.signals[m.local_sig];
+        let local_sig = Signature {
+            ty: local.ty.expr_type(),
+            len: local.length.max(1) as usize,
+        };
+        let remote = self.remote_signal(m).cloned().unwrap_or_default();
+        let remote_sig = Signature {
+            ty: remote.ty.map(SignalType::expr_type).unwrap_or(local_sig.ty),
+            len: remote
+                .length
+                .map(|l| l.max(1) as usize)
+                .unwrap_or(local_sig.len),
+        };
+        let (src, dst) = match m.role {
+            Role::Src => (local_sig, remote_sig),
+            Role::Dst => (remote_sig, local_sig),
+        };
         let text = m.expr_str.clone().unwrap_or_default();
-        match Expr::parse(&text) {
+        match Expr::new(&text, &[src], dst) {
             Ok(e) => {
-                m.expr = Some(e);
+                self.maps[mi].expr = Some(e);
                 Ok(())
             }
-            Err(e) => Err(format!("expression '{text}': {e:?}")),
+            Err(e) => Err(format!("expression: {e}")),
         }
     }
 
@@ -542,7 +630,8 @@ impl Device {
             Role::Src => (local, m.remote_full()),
             Role::Dst => (m.remote_full(), local),
         };
-        self.events.push_back(Event::MapRejected { src, dst, reason });
+        self.events
+            .push_back(Event::MapRejected { src, dst, reason });
     }
 
     /// Re-evaluate readiness. Returns false if the map had to be dropped.
@@ -551,8 +640,12 @@ impl Device {
             return true;
         }
         let m = &self.maps[mi];
-        let remote_known = self.remote_signal(m).is_some_and(|r| r.length.is_some() && r.ty.is_some());
-        let linked = self.link_index(&m.remote_dev).is_some_and(|li| self.links[li].data.is_some());
+        let remote_known = self
+            .remote_signal(m)
+            .is_some_and(|r| r.length.is_some() && r.ty.is_some());
+        let linked = self
+            .link_index(&m.remote_dev)
+            .is_some_and(|li| self.links[li].data.is_some());
         if !(remote_known && linked) {
             return true;
         }
@@ -572,7 +665,12 @@ impl Device {
             Role::Src => (local, m.remote_full()),
             Role::Dst => (m.remote_full(), local),
         };
-        let event = Event::MapActivated { id: m.id, src, dst, expr: m.expr_str.clone() };
+        let event = Event::MapActivated {
+            id: m.id,
+            src,
+            dst,
+            expr: m.expr_str.clone(),
+        };
         self.version += 1;
         self.events.push_back(event);
         self.notify_subscribers(mi, "/mapped");
@@ -593,7 +691,8 @@ impl Device {
                 Role::Src => (local, m.remote_full()),
                 Role::Dst => (m.remote_full(), local),
             };
-            self.events.push_back(Event::MapRemoved { id: m.id, src, dst });
+            self.events
+                .push_back(Event::MapRemoved { id: m.id, src, dst });
         }
         if !self.maps.iter().any(|x| x.remote_dev == m.remote_dev)
             && let Some(li) = self.link_index(&m.remote_dev)
@@ -616,8 +715,12 @@ impl Device {
 
     /// `/map src -> dst [@props]` from a third party. Only the destination acts.
     pub(crate) fn on_map(&mut self, args: &[Arg]) {
-        let Some(a) = MapArgs::parse(args) else { return };
-        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else { return };
+        let Some(a) = MapArgs::parse(args) else {
+            return;
+        };
+        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else {
+            return;
+        };
         if role != Role::Dst || self.signals[local_sig].direction != Direction::Input {
             return;
         }
@@ -635,8 +738,12 @@ impl Device {
 
     /// `/mapTo` from the peer device during the handshake.
     pub(crate) fn on_map_to(&mut self, args: &[Arg]) {
-        let Some(a) = MapArgs::parse(args) else { return };
-        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else { return };
+        let Some(a) = MapArgs::parse(args) else {
+            return;
+        };
+        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else {
+            return;
+        };
         let mi = match self.find_map(a.id(), role, local_sig, (rdev, rsig)) {
             Some(mi) => mi,
             None => {
@@ -662,10 +769,19 @@ impl Device {
 
     /// `/mapped` from the peer: activate when both sides are ready.
     pub(crate) fn on_mapped(&mut self, args: &[Arg]) {
-        let Some(a) = MapArgs::parse(args) else { return };
-        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else { return };
-        let Some(mi) = self.find_map(a.id(), role, local_sig, (rdev, rsig)) else { return };
-        let mut loc = a.str("@process_loc").and_then(Loc::parse).unwrap_or(self.maps[mi].process_loc);
+        let Some(a) = MapArgs::parse(args) else {
+            return;
+        };
+        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else {
+            return;
+        };
+        let Some(mi) = self.find_map(a.id(), role, local_sig, (rdev, rsig)) else {
+            return;
+        };
+        let mut loc = a
+            .str("@process_loc")
+            .and_then(Loc::parse)
+            .unwrap_or(self.maps[mi].process_loc);
         if a.expr().is_some_and(|e| e.contains("y{-")) {
             loc = Loc::Dst;
         }
@@ -685,15 +801,22 @@ impl Device {
 
     /// `/map/modify`: only the processing side applies it.
     pub(crate) fn on_map_modify(&mut self, args: &[Arg]) {
-        let Some(a) = MapArgs::parse(args) else { return };
-        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else { return };
+        let Some(a) = MapArgs::parse(args) else {
+            return;
+        };
+        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else {
+            return;
+        };
         let Some(mi) = self.find_map(a.id(), role, local_sig, (rdev, rsig)) else {
             return self.on_map(args);
         };
         if !self.maps[mi].active {
             return;
         }
-        let loc = a.str("@process_loc").and_then(Loc::parse).unwrap_or(self.maps[mi].process_loc);
+        let loc = a
+            .str("@process_loc")
+            .and_then(Loc::parse)
+            .unwrap_or(self.maps[mi].process_loc);
         if loc != role.loc() {
             return;
         }
@@ -706,7 +829,11 @@ impl Device {
             // Keep the previous working expression, as C does.
             let m = &mut self.maps[mi];
             (m.expr_str, m.expr) = before;
-            self.events.push_back(Event::MapRejected { src: a.src.into(), dst: a.dst.into(), reason });
+            self.events.push_back(Event::MapRejected {
+                src: a.src.into(),
+                dst: a.dst.into(),
+                reason,
+            });
             return;
         }
         self.maps[mi].version += 1;
@@ -716,12 +843,21 @@ impl Device {
 
     /// `/unmap`: from a third party on the bus, or forwarded by the destination.
     pub(crate) fn on_unmap(&mut self, args: &[Arg]) {
-        let Some(a) = MapArgs::parse(args) else { return };
-        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else { return };
-        let Some(mi) = self.find_map(a.id(), role, local_sig, (rdev, rsig)) else { return };
+        let Some(a) = MapArgs::parse(args) else {
+            return;
+        };
+        let Some((role, local_sig, rdev, rsig)) = self.locate(&a) else {
+            return;
+        };
+        let Some(mi) = self.find_map(a.id(), role, local_sig, (rdev, rsig)) else {
+            return;
+        };
         if role == Role::Dst {
             let m = &self.maps[mi];
-            if let Some(to) = self.link_index(&m.remote_dev).and_then(|li| self.links[li].admin.clone()) {
+            if let Some(to) = self
+                .link_index(&m.remote_dev)
+                .and_then(|li| self.links[li].admin.clone())
+            {
                 let msg = self.map_msg(m, "/unmap");
                 self.send(to, vec![msg]);
             }
@@ -734,7 +870,11 @@ impl Device {
 
     pub(crate) fn map_housekeeping(&mut self, now: f64) {
         // Abandon maps whose handshake never finished.
-        while let Some(mi) = self.maps.iter().position(|m| !m.active && now - m.created > STAGED_TIMEOUT) {
+        while let Some(mi) = self
+            .maps
+            .iter()
+            .position(|m| !m.active && now - m.created > STAGED_TIMEOUT)
+        {
             self.reject(mi, "handshake timed out".into());
         }
         let mut li = 0;
@@ -744,7 +884,10 @@ impl Device {
                 if now - l.last_subscribe > SUBSCRIBE_RETRY {
                     let remote = l.remote.clone();
                     self.links[li].last_subscribe = now;
-                    self.send(Endpoint::Bus, vec![Message::new(format!("/{remote}/subscribe")).arg("device")]);
+                    self.send(
+                        Endpoint::Bus,
+                        vec![Message::new(format!("/{remote}/subscribe")).arg("device")],
+                    );
                 }
             } else if now - l.ping_rcvd_time > LINK_TIMEOUT {
                 let remote = l.remote.clone();
@@ -763,21 +906,39 @@ impl Device {
     /// Update a local signal and send the value through its outgoing maps.
     /// Returns false if the signal does not exist.
     pub fn set_value(&mut self, signal: &str, value: &[f64]) -> bool {
-        let Some(idx) = self.signal_index(signal) else { return false };
+        let Some(idx) = self.signal_index(signal) else {
+            return false;
+        };
         self.values[idx] = Some(value.to_vec());
         let ty = self.signals[idx].ty;
+        let time = Time::from_unix_micros(self.now);
+        let maps: Vec<usize> = (0..self.maps.len())
+            .filter(|&i| {
+                let m = &self.maps[i];
+                m.active && m.role == Role::Src && m.local_sig == idx && !m.muted
+            })
+            .collect();
         let mut out: Vec<(Endpoint, Message)> = Vec::new();
-        for m in self.maps.iter().filter(|m| m.active && m.role == Role::Src && m.local_sig == idx && !m.muted) {
-            let Some(to) = self.link_index(&m.remote_dev).and_then(|li| self.links[li].data.clone()) else { continue };
+        for mi in maps {
+            let m = &self.maps[mi];
+            let Some(to) = self
+                .link_index(&m.remote_dev)
+                .and_then(|li| self.links[li].data.clone())
+            else {
+                continue;
+            };
             let path = format!("/{}", m.remote_sig);
             let msg = if m.processes_here() {
-                let Some(e) = &m.expr else { continue };
                 let rty = self.remote_signal(m).and_then(|r| r.ty).unwrap_or(ty);
-                let rlen = self.remote_signal(m).and_then(|r| r.length).unwrap_or(1).max(1) as usize;
-                let mut y = e.eval(value);
-                y.resize(rlen, *y.last().unwrap_or(&0.0));
+                let Some(e) = self.maps[mi].expr.as_mut() else {
+                    continue;
+                };
+                let Some(y) = e.update(0, value, time) else {
+                    continue;
+                };
                 let mut msg = Message::new(path);
-                y.into_iter().for_each(|v| msg.push(rty.arg(v)));
+                y.into_iter()
+                    .for_each(|v| msg.push(v.map(|v| rty.arg(v)).unwrap_or(Arg::Nil)));
                 msg
             } else {
                 let mut msg = Message::new(path).arg("@sl").arg(m.slot);
@@ -794,7 +955,13 @@ impl Device {
 
     /// `/<signal> [@sl <slot>] [@in <instance>] <values...>` on the data port.
     pub(crate) fn on_data(&mut self, msg: &Message) {
-        let Some(idx) = msg.addr.strip_prefix('/').and_then(|n| self.signal_index(n)) else { return };
+        let Some(idx) = msg
+            .addr
+            .strip_prefix('/')
+            .and_then(|n| self.signal_index(n))
+        else {
+            return;
+        };
         let args = &msg.args;
         let mut i = 0;
         let mut slot = None;
@@ -806,28 +973,39 @@ impl Device {
             }
             i += 2;
         }
-        let raw: Vec<f64> = args[i.min(args.len())..].iter().filter_map(Arg::as_f64).collect();
+        let raw: Vec<f64> = args[i.min(args.len())..]
+            .iter()
+            .filter_map(Arg::as_f64)
+            .collect();
         if raw.is_empty() {
             return;
         }
-        let value = match slot {
-            None => raw,
-            Some(s) => {
-                let Some(m) = self.maps.iter().find(|m| m.active && m.role == Role::Dst && m.local_sig == idx && m.slot == s)
-                else {
-                    return;
-                };
-                if m.muted {
-                    return;
-                }
-                match &m.expr {
-                    Some(e) => e.eval(&raw),
-                    None => return,
-                }
-            }
-        };
         let len = self.signals[idx].length.max(1) as usize;
-        let value: Vec<f64> = value.into_iter().take(len).collect();
+        let value: Vec<f64> =
+            match slot {
+                None => raw.into_iter().take(len).collect(),
+                Some(s) => {
+                    let time = Time::from_unix_micros(self.now);
+                    let Some(m) = self.maps.iter_mut().find(|m| {
+                        m.active && m.role == Role::Dst && m.local_sig == idx && m.slot == s
+                    }) else {
+                        return;
+                    };
+                    if m.muted {
+                        return;
+                    }
+                    let Some(y) = m.expr.as_mut().and_then(|e| e.update(0, &raw, time)) else {
+                        return;
+                    };
+                    // keep the previous value for elements the expression left unknown
+                    let prev = self.values[idx].clone().unwrap_or_default();
+                    y.iter()
+                        .enumerate()
+                        .map(|(i, v)| v.unwrap_or(prev.get(i).copied().unwrap_or(0.0)))
+                        .take(len)
+                        .collect()
+                }
+            };
         self.values[idx] = Some(value.clone());
         let signal = self.signals[idx].name.clone();
         self.events.push_back(Event::Value { signal, value });

@@ -36,18 +36,31 @@ fn parse_args() -> io::Result<Config> {
     let mut iface_name = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
-        let mut value = || args.next().ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, format!("{a} needs a value")));
+        let mut value = || {
+            args.next().ok_or_else(|| {
+                io::Error::new(ErrorKind::InvalidInput, format!("{a} needs a value"))
+            })
+        };
         match a.as_str() {
             "--bind" => {
-                bind = value()?.parse().map_err(|e| io::Error::new(ErrorKind::InvalidInput, format!("--bind: {e}")))?
+                bind = value()?
+                    .parse()
+                    .map_err(|e| io::Error::new(ErrorKind::InvalidInput, format!("--bind: {e}")))?
             }
             "--web" => web = value()?.into(),
             "--interface" => iface_name = Some(value()?),
             "-h" | "--help" => {
-                println!("usage: oxmapper-gateway [--bind 127.0.0.1:8970] [--web <dir>] [--interface <name>]");
+                println!(
+                    "usage: oxmapper-gateway [--bind 127.0.0.1:8970] [--web <dir>] [--interface <name>]"
+                );
                 std::process::exit(0);
             }
-            other => return Err(io::Error::new(ErrorKind::InvalidInput, format!("unknown argument {other}"))),
+            other => {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidInput,
+                    format!("unknown argument {other}"),
+                ));
+            }
         }
     }
     let iface = choose_interface(iface_name.as_deref())?;
@@ -57,7 +70,10 @@ fn parse_args() -> io::Result<Config> {
 fn main() -> io::Result<()> {
     let cfg = parse_args()?;
     let listener = TcpListener::bind(cfg.bind)?;
-    println!("oxmapper-gateway on http://{} (network interface {} {})", cfg.bind, cfg.iface.name, cfg.iface.addr);
+    println!(
+        "oxmapper-gateway on http://{} (network interface {} {})",
+        cfg.bind, cfg.iface.name, cfg.iface.addr
+    );
     println!("serving web UI from {}", cfg.web.display());
     let cfg = std::sync::Arc::new(cfg);
     for stream in listener.incoming() {
@@ -107,7 +123,11 @@ fn serve_file(mut stream: TcpStream, root: &Path) -> io::Result<()> {
     let request = String::from_utf8_lossy(&buf[..n]);
     let path = request.split_whitespace().nth(1).unwrap_or("/");
     let path = path.split('?').next().unwrap_or("/");
-    let rel = if path == "/" { "index.html" } else { path.trim_start_matches('/') };
+    let rel = if path == "/" {
+        "index.html"
+    } else {
+        path.trim_start_matches('/')
+    };
     let file = root.join(rel);
     let safe = !rel.split('/').any(|c| c == ".." || c.is_empty());
     let (status, body, ctype) = match std::fs::read(&file) {
@@ -141,16 +161,28 @@ fn to_ws_err(e: tungstenite::Error) -> io::Error {
 fn serve_websocket(stream: TcpStream, cfg: &Config) -> io::Result<()> {
     let peer = stream.peer_addr()?;
     let mut ws = tungstenite::accept(stream).map_err(|e| io::Error::other(e.to_string()))?;
-    ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
+    ws.get_mut()
+        .set_read_timeout(Some(Duration::from_millis(2)))?;
     ws.get_mut().set_nodelay(true)?;
     let data = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
     data.set_nonblocking(true)?;
-    let sockets = Sockets { bus: bus_socket(BUS_GROUP, BUS_PORT, cfg.iface.addr)?, admin: admin_socket(cfg.iface.addr)?, data };
-    println!("browser connected from {peer} (data port {})", sockets.data.local_addr()?.port());
+    let sockets = Sockets {
+        bus: bus_socket(BUS_GROUP, BUS_PORT, cfg.iface.addr)?,
+        admin: admin_socket(cfg.iface.addr)?,
+        data,
+    };
+    println!(
+        "browser connected from {peer} (data port {})",
+        sockets.data.local_addr()?.port()
+    );
 
     // Tell the browser which data port it owns, so a device running in the
     // page can announce it as its @port.
-    let hello = format!("{{\"data_port\":{},\"interface\":\"{}\"}}", sockets.data.local_addr()?.port(), cfg.iface.addr);
+    let hello = format!(
+        "{{\"data_port\":{},\"interface\":\"{}\"}}",
+        sockets.data.local_addr()?.port(),
+        cfg.iface.addr
+    );
     ws.send(Message::Text(hello.into())).map_err(to_ws_err)?;
 
     let result = relay(&mut ws, &sockets);
@@ -167,29 +199,54 @@ fn relay(ws: &mut WebSocket<TcpStream>, s: &Sockets) -> io::Result<()> {
                 if let Some((channel, to, payload)) = frame::decode_outgoing(&frame) {
                     let addr: SocketAddr = match to {
                         Endpoint::Bus => SocketAddrV4::new(BUS_GROUP, BUS_PORT).into(),
-                        Endpoint::Peer { addr, port } => SocketAddrV4::new(addr.into(), port).into(),
+                        Endpoint::Peer { addr, port } => {
+                            SocketAddrV4::new(addr.into(), port).into()
+                        }
                     };
-                    let sock = if channel == Channel::Data { &s.data } else { &s.admin };
+                    let sock = if channel == Channel::Data {
+                        &s.data
+                    } else {
+                        &s.admin
+                    };
                     let _ = sock.send_to(payload, addr);
                 }
             }
             Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => {}
-            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
-            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => return Ok(()),
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
+                return Ok(());
+            }
             Err(e) => return Err(to_ws_err(e)),
         }
 
         // Network -> browser
-        for (sock, channel) in [(&s.bus, Channel::Admin), (&s.admin, Channel::Admin), (&s.data, Channel::Data)] {
+        for (sock, channel) in [
+            (&s.bus, Channel::Admin),
+            (&s.admin, Channel::Admin),
+            (&s.data, Channel::Data),
+        ] {
             loop {
                 match sock.recv_from(&mut buf) {
                     Ok((n, SocketAddr::V4(from))) => {
-                        let f = frame::encode_incoming(channel, from.ip().octets(), from.port(), &buf[..n]);
+                        let f = frame::encode_incoming(
+                            channel,
+                            from.ip().octets(),
+                            from.port(),
+                            &buf[..n],
+                        );
                         ws.send(Message::Binary(f.into())).map_err(to_ws_err)?;
                     }
                     Ok(_) => {}
-                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::ConnectionReset) => break,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            ErrorKind::WouldBlock | ErrorKind::ConnectionReset
+                        ) =>
+                    {
+                        break;
+                    }
                     Err(e) => return Err(e),
                 }
             }

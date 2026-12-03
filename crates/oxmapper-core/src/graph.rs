@@ -161,8 +161,15 @@ impl Graph {
     }
 
     fn send(&mut self, msg: Message) {
-        let packet = Packet::Bundle { time: TimeTag::from_unix_micros(self.now), content: vec![Packet::Message(msg)] };
-        self.outbox.push_back(Transmit { channel: Channel::Admin, to: Endpoint::Bus, payload: osc::encode(&packet) });
+        let packet = Packet::Bundle {
+            time: TimeTag::from_unix_micros(self.now),
+            content: vec![Packet::Message(msg)],
+        };
+        self.outbox.push_back(Transmit {
+            channel: Channel::Admin,
+            to: Endpoint::Bus,
+            payload: osc::encode(&packet),
+        });
     }
 
     fn changed(&mut self) {
@@ -251,7 +258,13 @@ impl Graph {
                 false
             }
             None => {
-                let rec = DeviceRecord { name: name.into(), host, props: Props::new(), last_seen: now, lease_until: 0.0 };
+                let rec = DeviceRecord {
+                    name: name.into(),
+                    host,
+                    props: Props::new(),
+                    last_seen: now,
+                    lease_until: 0.0,
+                };
                 self.devices.insert(name.into(), rec);
                 self.changed();
                 true
@@ -265,7 +278,8 @@ impl Graph {
         }
         let prefix = format!("{name}/");
         self.signals.retain(|k, _| !k.starts_with(&prefix));
-        self.maps.retain(|m| !m.src.starts_with(&prefix) && !m.dst.starts_with(&prefix));
+        self.maps
+            .retain(|m| !m.src.starts_with(&prefix) && !m.dst.starts_with(&prefix));
         self.changed();
     }
 
@@ -296,8 +310,14 @@ impl Graph {
             "/signal" => {
                 let Some(full) = first else { return };
                 let full = full.strip_prefix('/').unwrap_or(full);
-                let Some((dev, name)) = full.split_once('/') else { return };
-                let rec = SignalRecord { device: dev.into(), name: name.into(), props: parse_props(&a[1..]) };
+                let Some((dev, name)) = full.split_once('/') else {
+                    return;
+                };
+                let rec = SignalRecord {
+                    device: dev.into(),
+                    name: name.into(),
+                    props: parse_props(&a[1..]),
+                };
                 if self.signals.get(full) != Some(&rec) {
                     self.signals.insert(full.into(), rec);
                     self.changed();
@@ -305,21 +325,35 @@ impl Graph {
             }
             "/signal/removed" => {
                 if let Some(full) = first
-                    && self.signals.remove(full.strip_prefix('/').unwrap_or(full)).is_some()
+                    && self
+                        .signals
+                        .remove(full.strip_prefix('/').unwrap_or(full))
+                        .is_some()
                 {
                     self.changed();
                 }
             }
             "/mapped" => {
-                let Some((src, dst, props)) = parse_map(a) else { return };
+                let Some((src, dst, props)) = parse_map(a) else {
+                    return;
+                };
                 let id = map_id(&props);
-                let rec = MapRecord { id, src, dst, props };
+                let rec = MapRecord {
+                    id,
+                    src,
+                    dst,
+                    props,
+                };
                 match self.find_map(id, &rec.src, &rec.dst) {
                     Some(i) => {
                         // Both ends report the map; keep the most informative copy.
                         let mut merged = self.maps[i].props.clone();
                         merged.extend(rec.props.clone());
-                        let new = MapRecord { id: id.or(self.maps[i].id), props: merged, ..rec };
+                        let new = MapRecord {
+                            id: id.or(self.maps[i].id),
+                            props: merged,
+                            ..rec
+                        };
                         if self.maps[i] != new {
                             self.maps[i] = new;
                             self.changed();
@@ -332,7 +366,9 @@ impl Graph {
                 }
             }
             "/unmapped" => {
-                let Some((src, dst, props)) = parse_map(a) else { return };
+                let Some((src, dst, props)) = parse_map(a) else {
+                    return;
+                };
                 if let Some(i) = self.find_map(map_id(&props), &src, &dst) {
                     self.maps.remove(i);
                     self.changed();
@@ -354,7 +390,9 @@ impl SansIo for Graph {
         if channel != Channel::Admin {
             return;
         }
-        let Ok(packet) = osc::decode(data) else { return };
+        let Ok(packet) = osc::decode(data) else {
+            return;
+        };
         let mut msgs = Vec::new();
         packet.for_each_message(&mut |m| msgs.push(m.clone()));
         for m in &msgs {
@@ -365,13 +403,21 @@ impl SansIo for Graph {
     fn handle_timeout(&mut self, now: Micros) {
         self.now = self.now.max(now);
         let t = secs(self.now);
-        let stale: Vec<String> =
-            self.devices.values().filter(|d| t - d.last_seen > DEVICE_TIMEOUT).map(|d| d.name.clone()).collect();
+        let stale: Vec<String> = self
+            .devices
+            .values()
+            .filter(|d| t - d.last_seen > DEVICE_TIMEOUT)
+            .map(|d| d.name.clone())
+            .collect();
         for name in stale {
             self.remove_device(&name);
         }
-        let renew: Vec<String> =
-            self.devices.values().filter(|d| d.lease_until - t < RENEW_MARGIN).map(|d| d.name.clone()).collect();
+        let renew: Vec<String> = self
+            .devices
+            .values()
+            .filter(|d| d.lease_until - t < RENEW_MARGIN)
+            .map(|d| d.name.clone())
+            .collect();
         for name in renew {
             self.subscribe(&name);
         }

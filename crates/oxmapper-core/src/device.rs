@@ -57,6 +57,14 @@ pub enum SignalType {
 }
 
 impl SignalType {
+    pub(crate) fn expr_type(self) -> crate::expr::Type {
+        match self {
+            SignalType::Int32 => crate::expr::Type::Int32,
+            SignalType::Float => crate::expr::Type::Float,
+            SignalType::Double => crate::expr::Type::Double,
+        }
+    }
+
     pub(crate) fn tag(self) -> char {
         match self {
             SignalType::Int32 => 'i',
@@ -89,11 +97,20 @@ pub enum Event {
     /// A local signal received a value from the network.
     Value { signal: String, value: Vec<f64> },
     /// A map involving one of our signals became active.
-    MapActivated { id: u64, src: String, dst: String, expr: Option<String> },
+    MapActivated {
+        id: u64,
+        src: String,
+        dst: String,
+        expr: Option<String>,
+    },
     /// A map involving one of our signals was removed.
     MapRemoved { id: u64, src: String, dst: String },
     /// A requested map could not be honoured (e.g. unsupported expression).
-    MapRejected { src: String, dst: String, reason: String },
+    MapRejected {
+        src: String,
+        dst: String,
+        reason: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +126,15 @@ pub struct Signal {
 
 impl Signal {
     pub fn new(name: impl Into<String>, direction: Direction, ty: SignalType) -> Self {
-        Signal { name: name.into(), direction, ty, length: 1, min: None, max: None, unit: None }
+        Signal {
+            name: name.into(),
+            direction,
+            ty,
+            length: 1,
+            min: None,
+            max: None,
+            unit: None,
+        }
     }
 
     pub fn range(mut self, min: f64, max: f64) -> Self {
@@ -324,27 +349,49 @@ impl Device {
             time: TimeTag::from_unix_micros(self.now),
             content: msgs.into_iter().map(Packet::Message).collect(),
         };
-        self.outbox.push_back(Transmit { channel, to, payload: osc::encode(&packet) });
+        self.outbox.push_back(Transmit {
+            channel,
+            to,
+            payload: osc::encode(&packet),
+        });
     }
 
     /// Send to every subscriber interested in any of `wanted` flags.
     pub(crate) fn send_to_subscribers(&mut self, wanted: u32, msgs: Vec<Message>) {
-        let targets: Vec<Endpoint> =
-            self.subscribers.iter().filter(|s| s.flags & wanted != 0).map(|s| s.endpoint.clone()).collect();
+        let targets: Vec<Endpoint> = self
+            .subscribers
+            .iter()
+            .filter(|s| s.flags & wanted != 0)
+            .map(|s| s.endpoint.clone())
+            .collect();
         for to in targets {
             self.send(to, msgs.clone());
         }
     }
 
     fn sync_msg(&self) -> Message {
-        Message::new("/sync").arg(self.name.as_str()).arg(self.version)
+        Message::new("/sync")
+            .arg(self.name.as_str())
+            .arg(self.version)
     }
 
     pub(crate) fn device_msg(&self) -> Message {
-        let ins = self.signals.iter().filter(|s| s.direction == Direction::Input).count();
+        let ins = self
+            .signals
+            .iter()
+            .filter(|s| s.direction == Direction::Input)
+            .count();
         let outs = self.signals.len() - ins;
-        let maps_in = self.maps.iter().filter(|m| m.active && m.role == Role::Dst).count() as i32;
-        let maps_out = self.maps.iter().filter(|m| m.active && m.role == Role::Src).count() as i32;
+        let maps_in = self
+            .maps
+            .iter()
+            .filter(|m| m.active && m.role == Role::Dst)
+            .count() as i32;
+        let maps_out = self
+            .maps
+            .iter()
+            .filter(|m| m.active && m.role == Role::Src)
+            .count() as i32;
         // Same property order as libmapper, which keeps its tables sorted.
         Message::new("/device")
             .arg(self.name.as_str())
@@ -372,7 +419,12 @@ impl Device {
 
     pub(crate) fn signal_msg(&self, idx: usize) -> Message {
         let s = &self.signals[idx];
-        let active = |r: Role| self.maps.iter().filter(|m| m.active && m.local_sig == idx && m.role == r).count() as i32;
+        let active = |r: Role| {
+            self.maps
+                .iter()
+                .filter(|m| m.active && m.local_sig == idx && m.role == r)
+                .count() as i32
+        };
         let mut m = Message::new("/signal")
             .arg(format!("{}/{}", self.name, s.name))
             .arg("@direction")
@@ -429,7 +481,9 @@ impl Device {
         self.alloc.hints = [Hint::Free; HINTS];
         self.name = format!("{}.{}", self.prefix, self.alloc.val);
         self.id = id_from_name(&self.name);
-        let msg = Message::new("/name/probe").arg(self.name.as_str()).arg(self.random_id);
+        let msg = Message::new("/name/probe")
+            .arg(self.name.as_str())
+            .arg(self.random_id);
         self.send(Endpoint::Bus, vec![msg]);
     }
 
@@ -452,7 +506,11 @@ impl Device {
             a.locked = true;
             CollisionCheck::Lock
         } else if elapsed >= 0.25 && a.collision_count > 1 {
-            let free = a.hints.iter().position(|h| *h == Hint::Free).unwrap_or(HINTS) as u32;
+            let free = a
+                .hints
+                .iter()
+                .position(|h| *h == Hint::Free)
+                .unwrap_or(HINTS) as u32;
             a.val += free + jump;
             CollisionCheck::Reprobe
         } else {
@@ -495,7 +553,10 @@ impl Device {
                 self.alloc.hints[i] = Hint::Suggested(now);
             }
             let hint = (self.alloc.val + i as u32 + 1) as i32;
-            let msg = Message::new("/name/registered").arg(name).arg(temp_id).arg(hint);
+            let msg = Message::new("/name/registered")
+                .arg(name)
+                .arg(temp_id)
+                .arg(hint);
             self.send(Endpoint::Bus, vec![msg]);
         } else {
             self.alloc.collision_count += 1;
@@ -510,7 +571,9 @@ impl Device {
     fn on_name_registered(&mut self, name: &str, temp_id: i32, hint: i32) {
         let now = secs(self.now);
         if self.alloc.locked {
-            let Some((prefix, ordinal)) = split_name(name) else { return };
+            let Some((prefix, ordinal)) = split_name(name) else {
+                return;
+            };
             if prefix != self.prefix {
                 return;
             }
@@ -543,7 +606,9 @@ impl Device {
         if !self.alloc.locked {
             return;
         }
-        let Some((prefix, ordinal)) = split_name(name) else { return };
+        let Some((prefix, ordinal)) = split_name(name) else {
+            return;
+        };
         if prefix == self.prefix {
             let diff = ordinal as i64 - self.alloc.val as i64 - 1;
             if (0..HINTS as i64).contains(&diff) {
@@ -573,7 +638,10 @@ impl Device {
                 "maps_out" => flags |= flags::MAP_OUT,
                 "@lease" => {
                     i += 1;
-                    lease = args.get(i).and_then(Arg::as_f64).map(|l| (l.max(0.0) as i64) as f64);
+                    lease = args
+                        .get(i)
+                        .and_then(Arg::as_f64)
+                        .map(|l| (l.max(0.0) as i64) as f64);
                 }
                 // Version and protocol are parsed by C but only matter once
                 // incremental updates and TCP are implemented.
@@ -599,7 +667,11 @@ impl Device {
                 }
             }
             (None, Some(l)) if l > 0.0 => {
-                self.subscribers.push(Subscriber { endpoint: from.clone(), flags, lease_expires: now + l });
+                self.subscribers.push(Subscriber {
+                    endpoint: from.clone(),
+                    flags,
+                    lease_expires: now + l,
+                });
             }
             _ => {}
         }
@@ -680,7 +752,10 @@ impl Device {
         }
         match m.addr.as_str() {
             "/name/probe" => {
-                if let (Some(name), Some(temp_id)) = (a.first().and_then(Arg::as_str), a.get(1).and_then(Arg::as_int)) {
+                if let (Some(name), Some(temp_id)) = (
+                    a.first().and_then(Arg::as_str),
+                    a.get(1).and_then(Arg::as_int),
+                ) {
                     self.on_name_probe(name, temp_id);
                 }
             }
@@ -718,7 +793,9 @@ impl Device {
 impl SansIo for Device {
     fn handle_packet(&mut self, channel: Channel, from: Endpoint, data: &[u8], now: Micros) {
         self.now = self.now.max(now);
-        let Ok(packet) = osc::decode(data) else { return };
+        let Ok(packet) = osc::decode(data) else {
+            return;
+        };
         let mut msgs = Vec::new();
         packet.for_each_message(&mut |m| msgs.push(m.clone()));
         for m in &msgs {
@@ -744,7 +821,10 @@ impl SansIo for Device {
             return Some(self.now + 50_000);
         }
         // Links and staged maps need attention at sub-second granularity.
-        let next = self.next_bus_ping.min(self.next_sub_ping).min(secs(self.now) + 0.1);
+        let next = self
+            .next_bus_ping
+            .min(self.next_sub_ping)
+            .min(secs(self.now) + 0.1);
         Some(micros(next).max(self.now))
     }
 }

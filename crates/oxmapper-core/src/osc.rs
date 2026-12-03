@@ -120,7 +120,10 @@ pub struct Message {
 
 impl Message {
     pub fn new(addr: impl Into<String>) -> Self {
-        Message { addr: addr.into(), args: Vec::new() }
+        Message {
+            addr: addr.into(),
+            args: Vec::new(),
+        }
     }
 
     pub fn arg(mut self, a: impl Into<Arg>) -> Self {
@@ -246,7 +249,10 @@ impl<'a> Reader<'a> {
 
     fn string(&mut self) -> Result<&'a str, DecodeError> {
         let rest = self.data.get(self.pos..).ok_or(DecodeError::Truncated)?;
-        let nul = rest.iter().position(|&b| b == 0).ok_or(DecodeError::BadString)?;
+        let nul = rest
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or(DecodeError::BadString)?;
         let s = core::str::from_utf8(&rest[..nul]).map_err(|_| DecodeError::BadString)?;
         self.take((nul + 4) & !3)?;
         Ok(s)
@@ -258,7 +264,10 @@ fn decode_message(data: &[u8]) -> Result<Message, DecodeError> {
     let addr = r.string()?.into();
     // A message without a type tag string is legal OSC 1.0 and has no args.
     if r.pos >= data.len() {
-        return Ok(Message { addr, args: Vec::new() });
+        return Ok(Message {
+            addr,
+            args: Vec::new(),
+        });
     }
     let tags = r.string()?;
     let tags = tags.strip_prefix(',').ok_or(DecodeError::BadTypeTags)?;
@@ -334,7 +343,13 @@ mod tests {
         };
         let p = Packet::Bundle {
             time: TimeTag(7),
-            content: vec![Packet::Message(m.clone()), Packet::Bundle { time: TimeTag(8), content: vec![Packet::Message(m)] }],
+            content: vec![
+                Packet::Message(m.clone()),
+                Packet::Bundle {
+                    time: TimeTag(8),
+                    content: vec![Packet::Message(m)],
+                },
+            ],
         };
         let bytes = encode(&p);
         assert_eq!(bytes.len() % 4, 0);
@@ -358,6 +373,9 @@ mod tests {
     #[test]
     fn timetag_from_unix() {
         // 1970-01-01T00:00:00.5Z
-        assert_eq!(TimeTag::from_unix_micros(500_000).0, (2_208_988_800u64 << 32) | 0x8000_0000);
+        assert_eq!(
+            TimeTag::from_unix_micros(500_000).0,
+            (2_208_988_800u64 << 32) | 0x8000_0000
+        );
     }
 }

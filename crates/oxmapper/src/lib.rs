@@ -29,7 +29,10 @@ pub const BUS_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 1, 3);
 pub const BUS_PORT: u16 = 7570;
 
 fn now_micros() -> Micros {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as Micros).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros() as Micros)
+        .unwrap_or(0)
 }
 
 fn random_i32() -> i32 {
@@ -55,7 +58,9 @@ pub fn choose_interface(preferred: Option<&str>) -> io::Result<Interface> {
     let mut chosen = None;
     let mut loopback = None;
     for i in if_addrs::get_if_addrs()? {
-        let std::net::IpAddr::V4(addr) = i.ip() else { continue };
+        let std::net::IpAddr::V4(addr) = i.ip() else {
+            continue;
+        };
         if addr.is_unspecified() {
             continue;
         }
@@ -63,7 +68,10 @@ pub fn choose_interface(preferred: Option<&str>) -> io::Result<Interface> {
         if i.name.starts_with("utun") && !is_preferred {
             continue;
         }
-        let iface = Interface { name: i.name.clone(), addr };
+        let iface = Interface {
+            name: i.name.clone(),
+            addr,
+        };
         if addr.is_loopback() {
             loopback = Some(iface.clone());
         }
@@ -72,7 +80,9 @@ pub fn choose_interface(preferred: Option<&str>) -> io::Result<Interface> {
             break;
         }
     }
-    chosen.or(loopback).ok_or_else(|| io::Error::new(ErrorKind::NotFound, "no IPv4 interface"))
+    chosen
+        .or(loopback)
+        .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "no IPv4 interface"))
 }
 
 /// Options for [`Device::with_options`].
@@ -86,7 +96,11 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { interface: None, group: BUS_GROUP, port: BUS_PORT }
+        Options {
+            interface: None,
+            group: BUS_GROUP,
+            port: BUS_PORT,
+        }
     }
 }
 
@@ -121,9 +135,14 @@ fn trace(dir: &str, peer: SocketAddr, payload: &[u8]) {
     if !*ENABLED.get_or_init(|| std::env::var_os("OXMAPPER_TRACE").is_some()) {
         return;
     }
-    let Ok(packet) = oxmapper_core::osc::decode(payload) else { return };
+    let Ok(packet) = oxmapper_core::osc::decode(payload) else {
+        return;
+    };
     packet.for_each_message(&mut |m| {
-        if !matches!(m.addr.as_str(), "/sync" | "/name/probe" | "/name/registered") {
+        if !matches!(
+            m.addr.as_str(),
+            "/sync" | "/name/probe" | "/name/registered"
+        ) {
             eprintln!("{dir} {peer} {} {:?}", m.addr, m.args);
         }
     });
@@ -138,7 +157,10 @@ fn to_socket_addr(ep: &Endpoint, group: Ipv4Addr, port: u16) -> SocketAddr {
 
 fn to_endpoint(addr: SocketAddr) -> Option<Endpoint> {
     match addr {
-        SocketAddr::V4(a) => Some(Endpoint::Peer { addr: a.ip().octets(), port: a.port() }),
+        SocketAddr::V4(a) => Some(Endpoint::Peer {
+            addr: a.ip().octets(),
+            port: a.port(),
+        }),
         SocketAddr::V6(_) => None,
     }
 }
@@ -170,7 +192,11 @@ impl Device {
     }
 
     pub fn with_options(prefix: &str, opts: Options) -> io::Result<Self> {
-        let Options { interface, group, port } = opts;
+        let Options {
+            interface,
+            group,
+            port,
+        } = opts;
         let iface = choose_interface(interface.as_deref())?;
         let bus = bus_socket(group, port, iface.addr)?;
         let admin = admin_socket(iface.addr)?;
@@ -182,7 +208,16 @@ impl Device {
             random_id: random_i32(),
         };
         let core = oxmapper_core::Device::new(config, now_micros());
-        let mut dev = Device { core, bus, admin, data, group, port, iface, buf: vec![0; 65536] };
+        let mut dev = Device {
+            core,
+            bus,
+            admin,
+            data,
+            group,
+            port,
+            iface,
+            buf: vec![0; 65536],
+        };
         dev.flush()?;
         Ok(dev)
     }
@@ -263,7 +298,8 @@ impl Device {
                             trace("<<", addr, &self.buf[..n]);
                         }
                         if let Some(from) = to_endpoint(addr) {
-                            self.core.handle_packet(channel, from, &self.buf[..n], now_micros());
+                            self.core
+                                .handle_packet(channel, from, &self.buf[..n], now_micros());
                             handled += 1;
                         }
                     }

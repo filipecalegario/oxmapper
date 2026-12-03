@@ -54,7 +54,10 @@ pub fn decode_outgoing(frame: &[u8]) -> Option<(Channel, Endpoint, &[u8])> {
     let channel = channel_from(head[0])?;
     let to = match head[1] {
         0 => Endpoint::Bus,
-        1 => Endpoint::Peer { addr: [head[2], head[3], head[4], head[5]], port: u16::from_be_bytes([head[6], head[7]]) },
+        1 => Endpoint::Peer {
+            addr: [head[2], head[3], head[4], head[5]],
+            port: u16::from_be_bytes([head[6], head[7]]),
+        },
         _ => return None,
     };
     Some((channel, to, payload))
@@ -74,7 +77,10 @@ pub fn encode_incoming(channel: Channel, from: [u8; 4], port: u16, payload: &[u8
 pub fn decode_incoming(frame: &[u8]) -> Option<(Channel, Endpoint, &[u8])> {
     let (head, payload) = frame.split_at_checked(7)?;
     let channel = channel_from(head[0])?;
-    let from = Endpoint::Peer { addr: [head[1], head[2], head[3], head[4]], port: u16::from_be_bytes([head[5], head[6]]) };
+    let from = Endpoint::Peer {
+        addr: [head[1], head[2], head[3], head[4]],
+        port: u16::from_be_bytes([head[5], head[6]]),
+    };
     Some((channel, from, payload))
 }
 
@@ -85,17 +91,41 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let t = Transmit { channel: Channel::Data, to: Endpoint::Peer { addr: [10, 1, 2, 3], port: 7570 }, payload: vec![1, 2, 3] };
+        let t = Transmit {
+            channel: Channel::Data,
+            to: Endpoint::Peer {
+                addr: [10, 1, 2, 3],
+                port: 7570,
+            },
+            payload: vec![1, 2, 3],
+        };
         let f = encode_outgoing(&t);
-        assert_eq!(decode_outgoing(&f), Some((Channel::Data, t.to.clone(), &[1u8, 2, 3][..])));
+        assert_eq!(
+            decode_outgoing(&f),
+            Some((Channel::Data, t.to.clone(), &[1u8, 2, 3][..]))
+        );
 
-        let bus = Transmit { channel: Channel::Admin, to: Endpoint::Bus, payload: vec![] };
-        assert_eq!(decode_outgoing(&encode_outgoing(&bus)), Some((Channel::Admin, Endpoint::Bus, &[][..])));
+        let bus = Transmit {
+            channel: Channel::Admin,
+            to: Endpoint::Bus,
+            payload: vec![],
+        };
+        assert_eq!(
+            decode_outgoing(&encode_outgoing(&bus)),
+            Some((Channel::Admin, Endpoint::Bus, &[][..]))
+        );
 
         let f = encode_incoming(Channel::Admin, [192, 168, 0, 1], 9000, &[9]);
         assert_eq!(
             decode_incoming(&f),
-            Some((Channel::Admin, Endpoint::Peer { addr: [192, 168, 0, 1], port: 9000 }, &[9u8][..]))
+            Some((
+                Channel::Admin,
+                Endpoint::Peer {
+                    addr: [192, 168, 0, 1],
+                    port: 9000
+                },
+                &[9u8][..]
+            ))
         );
         assert_eq!(decode_incoming(&[0, 1]), None);
         assert_eq!(decode_outgoing(&[7, 0, 0, 0, 0, 0, 0, 0]), None);

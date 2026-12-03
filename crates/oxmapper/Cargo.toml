@@ -7,5 +7,5 @@ repository.workspace = true
 
 [dependencies]
 if-addrs = "0.15.0"
-oxmapper-core.workspace = true
+oxmapper-core = { workspace = true, features = ["std"] }
 socket2 = { version = "0.6", features = ["all"] }

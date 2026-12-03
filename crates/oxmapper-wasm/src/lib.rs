@@ -51,7 +51,11 @@ fn values_json(v: &[Arg]) -> Value {
 }
 
 fn props_json(p: &Props) -> Value {
-    Value::Object(p.iter().map(|(k, v)| (k.clone(), values_json(v))).collect::<Map<_, _>>())
+    Value::Object(
+        p.iter()
+            .map(|(k, v)| (k.clone(), values_json(v)))
+            .collect::<Map<_, _>>(),
+    )
 }
 
 #[wasm_bindgen]
@@ -63,13 +67,16 @@ pub struct WebGraph {
 impl WebGraph {
     #[wasm_bindgen(constructor)]
     pub fn new(now_ms: f64) -> WebGraph {
-        WebGraph { graph: Graph::new(micros(now_ms)) }
+        WebGraph {
+            graph: Graph::new(micros(now_ms)),
+        }
     }
 
     /// Feed a binary WebSocket message received from the gateway.
     pub fn receive(&mut self, frame: &[u8], now_ms: f64) {
         if let Some((channel, from, payload)) = frame::decode_incoming(frame) {
-            self.graph.handle_packet(channel, from, payload, micros(now_ms));
+            self.graph
+                .handle_packet(channel, from, payload, micros(now_ms));
         }
     }
 
@@ -80,7 +87,9 @@ impl WebGraph {
 
     /// Next frame to send to the gateway, if any.
     pub fn next_frame(&mut self) -> Option<Vec<u8>> {
-        self.graph.poll_transmit().map(|t| frame::encode_outgoing(&t))
+        self.graph
+            .poll_transmit()
+            .map(|t| frame::encode_outgoing(&t))
     }
 
     /// Increases whenever the graph changes; cheap way to know when to redraw.

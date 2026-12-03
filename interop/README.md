@@ -38,6 +38,23 @@ uv run python c_device.py 40 cdst &
 sleep 2.5; uv run python c_map.py rsrc.1/out cdst.1/in 34 "y=x" --modify=2:y=x*1000 --unmap-after=30
 ```
 
+Expressions that only the full engine handles, processed on the Rust side in both directions:
+
+```sh
+# C source, Rust destination: libmapper moves processing to the destination
+# because the expression reads y{-1}.
+uv run python c_device.py 14 cdev --ramp &
+$I rdev 14 &
+sleep 3; uv run python c_map.py cdev.1/out rdev.1/in 4 "y=y{-1}*0.5+x"
+
+# Rust source, C destination: functions, a ternary and a vector reduction.
+$I rsrc 12 --ramp &
+uv run python c_device.py 12 cdst &
+sleep 3; uv run python c_map.py rsrc.1/out cdst.1/in 4 "y=x>0.5?round(sin(x*3.14159)*100):-[1,2].sum()"
+```
+
+The expression engine has its own differential tests against the C engine, described in `expr/README.md`.
+
 On a machine with several network interfaces the sniffer listens on all of them, while devices use the one libmapper picks (the last active IPv4 interface).
 
 ## Captures

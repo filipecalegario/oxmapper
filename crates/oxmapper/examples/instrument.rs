@@ -28,11 +28,18 @@ fn main() -> std::io::Result<()> {
         dev.poll(Duration::from_millis(10))?;
         if dev.is_ready() && !announced {
             announced = true;
-            println!("[{:6.3}] READY as {} on {}", t(), dev.name(), dev.interface().addr);
+            println!(
+                "[{:6.3}] READY as {} on {}",
+                t(),
+                dev.name(),
+                dev.interface().addr
+            );
         }
         while let Some(e) = dev.poll_event() {
             match e {
-                Event::Value { signal, value } => println!("[{:6.3}] RECV {signal} = {value:?}", t()),
+                Event::Value { signal, value } => {
+                    println!("[{:6.3}] RECV {signal} = {value:?}", t())
+                }
                 other => println!("[{:6.3}] {other:?}", t()),
             }
         }

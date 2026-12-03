@@ -10,7 +10,7 @@ A Rust reimplementation of [libmapper](https://github.com/libmapper/libmapper) t
 
 ## Architecture
 
-The heart of the project is a `no_std` + `alloc`, sans-IO core. It holds the data model, the OSC codec, the protocol state machine and, later, the expression engine, but it never opens a socket or reads a clock. Each platform provides a thin runtime that feeds the core with incoming packets and the current time, and sends whatever the core produces.
+The heart of the project is a `no_std` + `alloc`, sans-IO core. It holds the data model, the OSC codec, the protocol state machine and the expression engine, but it never opens a socket or reads a clock. Each platform provides a thin runtime that feeds the core with incoming packets and the current time, and sends whatever the core produces.
 
 | Crate | Role | Target |
 | --- | --- | --- |
@@ -39,9 +39,9 @@ Every libmapper message is plain OSC over UDP or TCP. The `interop/` folder uses
 ## Status and roadmap
 
 1. OSC codec, name allocation (`/name/probe`, `/name/registered`) and announcement (`/sync`, `/device`). Goal: an oxmapper device shows up in webmapper. **Done:** a C `mpr_graph` discovers oxmapper devices and their signals, and Rust and C devices share name allocation correctly (see `interop/`).
-2. Signals and direct or linear maps between an oxmapper device and a C device. **Done:** maps requested by a C graph work in both directions (Rust to C, C to Rust, Rust to Rust), with libmapper's default linear expression or simple expressions like `y=x*10+1`, processing at the source or the destination, live expression changes (`/map/modify`), unmapping, and link pings that keep maps alive. The handshake is documented in `docs/protocol-maps.md`. Limits for now: one-to-one maps only, no instances, and only linear arithmetic expressions (anything else is rejected rather than miscomputed until phase 4).
+2. Signals and direct or linear maps between an oxmapper device and a C device. **Done:** maps requested by a C graph work in both directions (Rust to C, C to Rust, Rust to Rust), with libmapper's default linear expression or simple expressions like `y=x*10+1`, processing at the source or the destination, live expression changes (`/map/modify`), unmapping, and link pings that keep maps alive. The handshake is documented in `docs/protocol-maps.md`. Limits for now: one-to-one maps only and no instances.
 3. WebSocket gateway and a first graph view in the browser. **Done:** the core gained a `Graph` (the observer and editor role webmapper plays), `oxmapper-wasm` runs it in the page, and `oxmapper-gateway` relays packets and serves the UI. From the browser you can see every device and signal on the network, C and Rust alike, create maps by clicking, edit their expressions, mute them and remove them.
-4. Expression engine, using the cases in libmapper's `test/testparser.c` as differential tests.
+4. Expression engine. **Done:** the whole libmapper expression language (operators, functions, vectors and indexing, history and filters, user variables, timetags, `alive` and `muted`, reductions with `reduce()`, convergent sources) is a close port of libmapper's engine in `oxmapper-core::expr`. It is checked against the C engine itself: 781 recorded cases, all of libmapper's `test/testparser.c` plus 608 more, give the same parse result, status, values and timetags bit for bit (see `interop/expr`). A fuzz test makes sure no expression can crash or hang a device. Maps between C and Rust devices now accept any expression, processed on either side.
 5. Instances, convergent maps and switching the map processing location.
 6. ESP32 runtime.
 

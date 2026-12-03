@@ -5,4 +5,12 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Use the platform C math library (bit-exact with libmapper on the same platform).
+std = []
+
 [dependencies]
+libm = "0.2.16"
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
