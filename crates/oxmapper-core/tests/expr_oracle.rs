@@ -107,6 +107,8 @@ fn ulps(ty: Type, a: f64, b: f64) -> u64 {
 /// used on microcontrollers) transcendental functions may differ slightly.
 const MAX_ULPS: u64 = if cfg!(feature = "std") { 0 } else { 4 };
 
+// MAX_ULPS is 0 with the std feature
+#[allow(clippy::absurd_extreme_comparisons)]
 fn same(ty: Type, a: Option<f64>, b: Option<f64>) -> bool {
     match (a, b) {
         (None, None) => true,
