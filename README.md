@@ -40,10 +40,23 @@ Every libmapper message is plain OSC over UDP or TCP. The `interop/` folder uses
 
 1. OSC codec, name allocation (`/name/probe`, `/name/registered`) and announcement (`/sync`, `/device`). Goal: an oxmapper device shows up in webmapper. **Done:** a C `mpr_graph` discovers oxmapper devices and their signals, and Rust and C devices share name allocation correctly (see `interop/`).
 2. Signals and direct or linear maps between an oxmapper device and a C device. **Done:** maps requested by a C graph work in both directions (Rust to C, C to Rust, Rust to Rust), with libmapper's default linear expression or simple expressions like `y=x*10+1`, processing at the source or the destination, live expression changes (`/map/modify`), unmapping, and link pings that keep maps alive. The handshake is documented in `docs/protocol-maps.md`. Limits for now: one-to-one maps only, no instances, and only linear arithmetic expressions (anything else is rejected rather than miscomputed until phase 4).
-3. WebSocket gateway and a first graph view in the browser.
+3. WebSocket gateway and a first graph view in the browser. **Done:** the core gained a `Graph` (the observer and editor role webmapper plays), `oxmapper-wasm` runs it in the page, and `oxmapper-gateway` relays packets and serves the UI. From the browser you can see every device and signal on the network, C and Rust alike, create maps by clicking, edit their expressions, mute them and remove them.
 4. Expression engine, using the cases in libmapper's `test/testparser.c` as differential tests.
 5. Instances, convergent maps and switching the map processing location.
 6. ESP32 runtime.
+
+## Mapping in the browser
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130
+web/build.sh                          # builds web/pkg
+cargo run -p oxmapper-gateway         # then open http://127.0.0.1:8970
+```
+
+Start a few devices (`cargo run -p oxmapper --example instrument -- synth 600`, a C libmapper program, Max or Pd patches) and they show up in the page. Click an output, then an input, to map them; click a connection to edit its expression, mute it or remove it.
+
+All protocol logic runs in the page; the gateway only moves bytes between the WebSocket and the network, and gives each browser tab its own sockets. It listens on localhost by default because anyone who can reach it can act on the libmapper network; use `--bind 0.0.0.0:8970` to open it to the LAN deliberately.
 
 ## Trying it
 

@@ -6,4 +6,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+oxmapper = { version = "0.1.0", path = "../oxmapper" }
 oxmapper-core.workspace = true
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

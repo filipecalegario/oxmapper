@@ -8,6 +8,7 @@ These scripts use the official libmapper (the `libmapper` Python package bundles
 | `c_device.py [seconds] [name] [--ramp]` | Runs a C device with one output and one input signal; prints every value received, and with `--ramp` sends a value every 100 ms. |
 | `c_graph.py [seconds]` | Runs a C observer (`mpr.Graph`, as webmapper does) and prints the devices and signals it discovers. |
 | `subscribe_probe.py <device> [seconds]` | Subscribes to a device with raw OSC and prints its unicast replies. |
+| `web_graph_check.mjs [seconds] [src dst [expr]]` | Loads the browser's WebAssembly graph in Node, connects to a running gateway and prints what it sees; optionally requests a map. |
 | `c_map.py <src> <dst> [seconds] [expr] [--modify=S:EXPR] [--unmap-after=S]` | Asks the network for a map, as webmapper does, optionally editing its expression or releasing it later. |
 
 ## Checks done so far

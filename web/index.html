@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>oxmapper</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>oxmapper</h1>
+    <span id="status" class="status" data-state="connecting">connecting</span>
+    <span class="hint">Click an output, then an input, to map them. Click a connection to edit it.</span>
+    <button id="refresh" type="button" title="Ask all devices to announce themselves">Refresh</button>
+  </header>
+
+  <main id="board">
+    <section class="column" aria-labelledby="src-title">
+      <h2 id="src-title">Outputs</h2>
+      <div id="sources" class="devices"></div>
+    </section>
+    <svg id="wires" aria-hidden="true"></svg>
+    <section class="column" aria-labelledby="dst-title">
+      <h2 id="dst-title">Inputs</h2>
+      <div id="destinations" class="devices"></div>
+    </section>
+  </main>
+
+  <aside id="editor" hidden>
+    <div class="route"><span id="ed-src"></span><span class="arrow">→</span><span id="ed-dst"></span></div>
+    <form id="ed-form">
+      <label for="ed-expr">Expression</label>
+      <input id="ed-expr" spellcheck="false" autocomplete="off">
+      <button type="submit">Apply</button>
+    </form>
+    <label class="check"><input id="ed-muted" type="checkbox"> Muted</label>
+    <button id="ed-unmap" type="button" class="danger">Remove</button>
+    <button id="ed-close" type="button" class="ghost" aria-label="Close">✕</button>
+  </aside>
+
+  <p id="empty" class="empty" hidden>No devices yet. Start one, for example <code>cargo run -p oxmapper --example instrument -- synth 600 --ramp</code></p>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

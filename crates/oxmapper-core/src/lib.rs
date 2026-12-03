@@ -13,6 +13,8 @@ extern crate alloc;
 
 pub mod device;
 pub mod expr;
+pub mod frame;
+pub mod graph;
 pub mod id;
 pub mod map;
 pub mod osc;
@@ -20,6 +22,7 @@ pub mod osc;
 use alloc::vec::Vec;
 
 pub use device::{Config, Device, Direction, Event, Signal, SignalType};
+pub use graph::Graph;
 
 /// A point in time in microseconds since the Unix epoch. It is also used to
 /// stamp outgoing OSC bundles, so runtimes should use wall-clock time.

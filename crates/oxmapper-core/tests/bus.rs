@@ -4,7 +4,7 @@
 //! including the sender, as a real multicast socket with loopback does.
 
 use oxmapper_core::osc::{self, Arg, Message, Packet};
-use oxmapper_core::{Channel, Config, Device, Direction, Endpoint, Event, Micros, SansIo, Signal, SignalType};
+use oxmapper_core::{Channel, Config, Device, Direction, Endpoint, Event, Graph, Micros, SansIo, Signal, SignalType};
 
 const T0: Micros = 1_800_000_000_000_000;
 const STEP: Micros = 10_000;
@@ -19,8 +19,12 @@ fn messages(payload: &[u8]) -> Vec<Message> {
     out
 }
 
+/// Admin endpoint of the simulated graph (an observer such as webmapper).
+const GRAPH: Endpoint = Endpoint::Peer { addr: [10, 0, 0, 99], port: 9099 };
+
 struct Net {
     devs: Vec<Device>,
+    graph: Option<Graph>,
     now: Micros,
     /// Everything sent on the bus, for assertions.
     bus_log: Vec<Message>,
@@ -35,7 +39,7 @@ impl Net {
             .enumerate()
             .map(|(i, (p, rid))| Device::new(Config { prefix: (*p).into(), port: 7000 + i as u16, random_id: *rid }, T0))
             .collect();
-        Net { devs, now: T0, bus_log: Vec::new(), unicast: Vec::new() }
+        Net { devs, graph: None, now: T0, bus_log: Vec::new(), unicast: Vec::new() }
     }
 
     /// Deliver all pending output, repeatedly, until the network is quiet.
@@ -47,20 +51,33 @@ impl Net {
                     pending.push((i, t));
                 }
             }
+            if let Some(g) = self.graph.as_mut() {
+                while let Some(t) = g.poll_transmit() {
+                    pending.push((usize::MAX, t));
+                }
+            }
             if pending.is_empty() {
                 return;
             }
             for (i, t) in pending {
+                let from = if i == usize::MAX { GRAPH } else { peer(i as u8 + 1) };
                 match t.to {
                     Endpoint::Bus => {
                         self.bus_log.extend(messages(&t.payload));
                         for d in self.devs.iter_mut() {
-                            d.handle_packet(Channel::Admin, peer(i as u8 + 1), &t.payload, self.now);
+                            d.handle_packet(Channel::Admin, from.clone(), &t.payload, self.now);
+                        }
+                        if let Some(g) = self.graph.as_mut() {
+                            g.handle_packet(Channel::Admin, from.clone(), &t.payload, self.now);
+                        }
+                    }
+                    ref to if *to == GRAPH => {
+                        if let Some(g) = self.graph.as_mut() {
+                            g.handle_packet(Channel::Admin, from, &t.payload, self.now);
                         }
                     }
                     to => match self.route(&to) {
                         Some((dev, channel)) => {
-                            let from = peer(i as u8 + 1);
                             self.devs[dev].handle_packet(channel, from, &t.payload, self.now);
                         }
                         None => {
@@ -102,6 +119,9 @@ impl Net {
             self.now += STEP;
             for d in self.devs.iter_mut() {
                 d.handle_timeout(self.now);
+            }
+            if let Some(g) = self.graph.as_mut() {
+                g.handle_timeout(self.now);
             }
             self.flush();
         }
@@ -408,4 +428,45 @@ fn map_modify_changes_expression_at_processing_side() {
     net.devs[0].set_value("out", &[0.25]);
     net.flush();
     assert_eq!(net.devs[1].value("in"), Some(&[1.0][..]));
+}
+
+#[test]
+fn graph_discovers_devices_and_drives_maps() {
+    let mut net = mapped_pair();
+    net.graph = Some(Graph::new(net.now));
+    net.run_for(1_000_000);
+
+    let g = net.graph.as_ref().unwrap();
+    let devices: Vec<&str> = g.devices().map(|d| d.name.as_str()).collect();
+    assert_eq!(devices, ["dst.1", "src.1"]);
+    let signals: Vec<String> = g.signals().map(|s| s.full_name()).collect();
+    assert_eq!(signals, ["dst.1/in", "src.1/out"]);
+    assert_eq!(g.signals().find(|s| s.name == "in").unwrap().direction(), Some("input"));
+
+    net.graph.as_mut().unwrap().map("src.1/out", "dst.1/in", Some("y=x*3"));
+    net.run_for(500_000);
+    let g = net.graph.as_ref().unwrap();
+    let maps: Vec<_> = g.maps().collect();
+    assert_eq!(maps.len(), 1, "{maps:?}");
+    assert_eq!((maps[0].src.as_str(), maps[0].dst.as_str()), ("src.1/out", "dst.1/in"));
+    assert_eq!(maps[0].expr(), Some("y=x*3"));
+
+    net.graph.as_mut().unwrap().set_expression("src.1/out", "dst.1/in", "y=x*5");
+    net.run_for(300_000);
+    assert_eq!(net.graph.as_ref().unwrap().maps().next().unwrap().expr(), Some("y=x*5"));
+    net.devs[0].set_value("out", &[1.0]);
+    net.flush();
+    assert_eq!(net.devs[1].value("in"), Some(&[5.0][..]));
+
+    net.graph.as_mut().unwrap().unmap("src.1/out", "dst.1/in");
+    net.run_for(300_000);
+    assert_eq!(net.graph.as_ref().unwrap().maps().count(), 0);
+
+    // Leases are renewed, and a device that logs out disappears.
+    net.run_for(90_000_000);
+    assert_eq!(net.graph.as_ref().unwrap().devices().count(), 2);
+    net.devs[0].logout();
+    net.flush();
+    let names: Vec<String> = net.graph.as_ref().unwrap().devices().map(|d| d.name.clone()).collect();
+    assert_eq!(names, ["dst.1"]);
 }

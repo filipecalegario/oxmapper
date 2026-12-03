@@ -90,7 +90,8 @@ impl Default for Options {
     }
 }
 
-fn bus_socket(group: Ipv4Addr, port: u16, iface: Ipv4Addr) -> io::Result<UdpSocket> {
+/// Non-blocking socket joined to the multicast bus on `iface`; receive only.
+pub fn bus_socket(group: Ipv4Addr, port: u16, iface: Ipv4Addr) -> io::Result<UdpSocket> {
     let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     s.set_reuse_address(true)?;
     #[cfg(unix)]
@@ -103,7 +104,7 @@ fn bus_socket(group: Ipv4Addr, port: u16, iface: Ipv4Addr) -> io::Result<UdpSock
 
 /// The unicast socket every admin message is sent from (bus traffic too),
 /// as libmapper's "mesh" socket. Peers reply to its port.
-fn admin_socket(iface: Ipv4Addr) -> io::Result<UdpSocket> {
+pub fn admin_socket(iface: Ipv4Addr) -> io::Result<UdpSocket> {
     let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     s.bind(&SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0).into())?;
     s.set_multicast_if_v4(&iface)?;
